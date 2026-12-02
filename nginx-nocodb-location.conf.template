@@ -1,0 +1,15 @@
+  # One proxied NocoDB table. Rendered per resource by docker-entrypoint.sh; the xc-token never reaches the browser.
+  location = /api/${NOCODB_ROUTE} {
+    limit_except ${NOCODB_METHODS} { deny all; }
+    client_max_body_size 64k;
+    rewrite ^ ${NOCODB_PATH_PREFIX}/api/v2/tables/${NOCODB_RES_TABLE_ID}/records break;
+    proxy_pass ${NOCODB_ORIGIN};
+    proxy_set_header xc-token "${NOCODB_API_TOKEN}";
+    proxy_set_header xc-auth "";
+    proxy_set_header Authorization "";
+    proxy_set_header Cookie "";
+    proxy_set_header Accept "application/json";
+    proxy_ssl_server_name on;
+    proxy_hide_header Set-Cookie;
+    add_header Cache-Control "no-store" always;
+  }

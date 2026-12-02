@@ -31,6 +31,15 @@ TABLES = {
         ("created_by", T), ("updated_by", T), ("deleted", B),
         ("created_at", DT), ("updated_at", DT),
     ],
+    # One row per (entry, person): level 1 = thumbs-up, 2 = double thumbs-up, 0 = cleared. Written by the browser via /api/votes.
+    "votes": [
+        ("vote_id", T), ("entry_id", T), ("person", T), ("level", N), ("created_at", DT), ("updated_at", DT),
+    ],
+    # Append-only history for the Planner log (add / edit / delete / vote). Written by the browser via /api/activity.
+    "activity_log": [
+        ("log_id", T), ("entry_id", T), ("entry_title", T), ("category", T), ("action", sel("add", "edit", "delete", "vote")),
+        ("actor", T), ("level", N), ("detail", L), ("people", T), ("shared", B), ("created_at", DT),
+    ],
     "legs": [
         ("seq", N), ("phase", sel("pre", "earth-river", "post", "home")), ("date", D), ("day", T), ("start_time", T), ("end_time", T),
         ("from_name", T), ("from_code", T), ("from_city", T), ("from_lat", "Decimal"), ("from_lng", "Decimal"),
@@ -178,6 +187,10 @@ def check(have):
         ok = ok and not miss
     j = api("GET", f"/api/v2/tables/{have['entries']['id']}/records?limit=1") if "entries" in have else None
     print("entries records API:", "OK" if j is not None and "list" in j else "FAIL")
+    for name in ("votes", "activity_log"):
+        if name in have:
+            j = api("GET", f"/api/v2/tables/{have[name]['id']}/records?limit=1")
+            print(f"{name} records API:", "OK" if j is not None and "list" in j else "FAIL")
     return ok
 
 if __name__ == "__main__":
@@ -190,4 +203,4 @@ if __name__ == "__main__":
         seed(have)
     check(have)
     print("\n# Put these in the deployment env (.env next to docker-compose.yml):")
-    print(f"NOCODB_URL={URL}\nNOCODB_BASE_ID={BASE}\nNOCODB_TABLE_ID={have['entries']['id']}\nNOCODB_API_TOKEN=<the token you used>")
+    print(f"NOCODB_URL={URL}\nNOCODB_BASE_ID={BASE}\nNOCODB_TABLE_ID={have['entries']['id']}\nNOCODB_VOTES_TABLE_ID={have['votes']['id']}\nNOCODB_LOG_TABLE_ID={have['activity_log']['id']}\nNOCODB_API_TOKEN=<the token you used>")

@@ -25,10 +25,11 @@
     ["flights", "✈️ Flights"], ["stays", "🛏️ Stays"], ["dining", "🍽️ Dining"], ["activities", "🎯 Activities"], ["notes", "📝 Notes"],
   ];
   const TAB_CAT = { stays: "stay", dining: "meal", activities: "activity", notes: "note", flights: "flight" };
-  const LS = { claimed: "pg.claimed", person: "pg.person", actor: "pg.actor", local: "pg.entries.local", sideW: "pg.sideW", map: "pg.mapOpen" };
+  const LS = { claimed: "pg.claimed", person: "pg.person", actor: "pg.actor", local: "pg.entries.local", votes: "pg.votes.local", log: "pg.log.local", sideW: "pg.sideW", map: "pg.mapOpen" };
 
   const state = {
-    legs: [], flights: { rows: [], footnotes: [] }, entries: [],
+    legs: [], flights: { rows: [], footnotes: [] }, entries: [], votes: [], log: [],
+    res: { votes: "local", activity: "local" }, logPerson: null, logMore: 30,
     codes: C.parsePersonCodes(cfg().PERSON_CODES),
     claimed: readJSON(LS.claimed, []), person: ALL,
     view: "sections", tab: "all", day: null, activeSeq: null,
@@ -75,6 +76,12 @@
     return state.claimed[0] || "";
   }
   function setActor(p) { if (p && isClaimed(p)) localStorage.setItem(LS.actor, p); }
+  let toastTimer = null;
+  function toast(msg) {
+    const t = $("#toast"); if (!t) return;
+    t.textContent = msg; t.hidden = false;
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 4200);
+  }
 
   // ---------- visibility (person rules live in core.js) ----------
   function vLegs() { return C.visibleLegs(state.legs, state.person); }
@@ -101,18 +108,70 @@
         state.store = { mode: "local", note: "NocoDB not reachable — entries save on this device only" };
       }
     },
-    async fetchRemote() {
+    async fetchAll(resource, norm) {
       const out = [];
       let offset = 0;
       for (let i = 0; i < 20; i++) {
-        const r = await fetch(`${API}/entries?limit=500&offset=${offset}`, { headers: { accept: "application/json" }, cache: "no-store" });
+        const r = await fetch(`${API}/${resource}?limit=500&offset=${offset}`, { headers: { accept: "application/json" }, cache: "no-store" });
         if (!r.ok) throw new Error("HTTP " + r.status);
         const j = await r.json();
-        (j.list || []).forEach((x) => out.push(C.normalizeEntry(x)));
+        (j.list || []).forEach((x) => out.push(norm(x)));
         if (!j.pageInfo || j.pageInfo.isLastPage !== false || !(j.list || []).length) break;
         offset += (j.list || []).length;
       }
       return out;
+    },
+    fetchRemote() { return Store.fetchAll("entries", C.normalizeEntry); },
+    /** Votes + activity log: NocoDB when the deployment configured those tables (API_RESOURCES), else this device. */
+    async loadAux() {
+      state.res = { votes: "local", activity: "local" };
+      const live = state.store.mode === "nocodb";
+      const rs = String(cfg().API_RESOURCES || "").split(",").map((x) => x.trim());
+      let votes = null, log = null;
+      if (live && rs.includes("votes")) {
+        try { votes = C.dedupeVotes(await Store.fetchAll("votes", C.normalizeVote)); state.res.votes = "nocodb"; } catch (e) { console.warn("votes table unavailable, using this device", e); }
+      }
+      if (live && rs.includes("activity")) {
+        try { log = await Store.fetchAll("activity", C.normalizeLog); state.res.activity = "nocodb"; } catch (e) { console.warn("activity table unavailable, using this device", e); }
+      }
+      state.votes = votes || C.dedupeVotes(readJSON(LS.votes, []).map(C.normalizeVote));
+      state.log = log || readJSON(LS.log, []).map(C.normalizeLog);
+    },
+    voteChain: new Map(),
+    /** Serialised per (entry, person) so quick repeated clicks never create duplicate rows. */
+    saveVote(v) {
+      const prev = Store.voteChain.get(v.id) || Promise.resolve();
+      const next = prev.catch(() => {}).then(() => Store._saveVote(v));
+      Store.voteChain.set(v.id, next);
+      return next;
+    },
+    async _saveVote(v) {
+      const live = state.votes.find((x) => x.id === v.id) || v;
+      if (state.res.votes === "nocodb") {
+        if (live.nc_id == null) {
+          const r = await fetch(`${API}/votes`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(C.voteToRecord(live)) });
+          if (!r.ok) throw new Error("HTTP " + r.status);
+          try { const j = await r.json(); const id = Array.isArray(j) ? j[0] && j[0].Id : j.Id; if (id != null) live.nc_id = id; } catch (x) {}
+        } else {
+          const r = await fetch(`${API}/votes`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify([{ Id: live.nc_id, level: live.level, updated_at: live.updated_at }]) });
+          if (!r.ok) throw new Error("HTTP " + r.status);
+        }
+      } else writeJSON(LS.votes, state.votes.map(C.voteToRecord));
+    },
+    /** History row (add / edit / delete / vote). Never blocks or fails the action it describes. */
+    async logEvent(ev) {
+      const x = C.normalizeLog(Object.assign({ created_at: new Date().toISOString() }, ev, { log_id: C.newLogId() }));
+      state.log.push(x);
+      try {
+        if (state.res.activity === "nocodb") {
+          const r = await fetch(`${API}/activity`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(C.logToRecord(x)) });
+          if (!r.ok) throw new Error("HTTP " + r.status);
+          try { const j = await r.json(); const id = Array.isArray(j) ? j[0] && j[0].Id : j.Id; if (id != null) x.nc_id = id; } catch (e2) {}
+        } else {
+          const list = readJSON(LS.log, []); list.push(C.logToRecord(x));
+          writeJSON(LS.log, list.slice(-1000));
+        }
+      } catch (e) { console.warn("activity log entry not saved", e); }
     },
     local() { return readJSON(LS.local, []).map((x) => C.normalizeEntry(Object.assign({}, x, { local: true }))); },
     saveLocal(list) { writeJSON(LS.local, list.map((e) => Object.assign({}, e, { local: true }))); },
@@ -237,9 +296,13 @@
   function renderTabs() {
     $("#tabs").innerHTML = TABS.map(([k, l]) => `<button type="button" class="pill${state.tab === k ? " on" : ""}" data-tab="${k}" role="tab" aria-selected="${state.tab === k}">${l}</button>`).join("");
     $$(".vt").forEach((b) => { const on = b.dataset.view === state.view; b.classList.toggle("on", on); b.setAttribute("aria-selected", on); });
+    $("#tabs").hidden = state.view === "log";
+    const ll = $("#log-link");
+    if (ll) { ll.classList.toggle("on", state.view === "log"); if (state.view === "log") ll.setAttribute("aria-current", "page"); else ll.removeAttribute("aria-current"); }
   }
   function setHash(replace) {
-    let h = state.view === "dates" ? (state.day ? "day-" + state.day : "dates") : state.activeSeq ? "leg-" + state.activeSeq : state.tab;
+    let h = state.view === "log" ? (state.logPerson ? "log-" + state.logPerson.toLowerCase() : "log")
+      : state.view === "dates" ? (state.day ? "day-" + state.day : "dates") : state.activeSeq ? "leg-" + state.activeSeq : state.tab;
     if (state.view === "dates" && state.tab !== "all" && !state.day) h = "dates-" + state.tab;
     const next = "#" + h;
     if (location.hash === next) return;
@@ -249,7 +312,12 @@
     const raw = decodeURIComponent((location.hash || "").replace(/^#/, "")).toLowerCase();
     state.activeSeq = null;
     let m;
-    if ((m = raw.match(/^day-(\d{4}-\d{2}-\d{2})$/))) { state.view = "dates"; state.day = m[1]; }
+    if (raw === "log" || (m = raw.match(/^log-([a-z]+)$/))) {
+      state.view = "log"; state.logMore = 30; window.scrollTo(0, 0);
+      const who = m && C.TRAVELERS.concat(state.claimed).find((n) => n.toLowerCase() === m[1]);
+      state.logPerson = who || null;
+    }
+    else if ((m = raw.match(/^day-(\d{4}-\d{2}-\d{2})$/))) { state.view = "dates"; state.day = m[1]; }
     else if (raw === "dates") { state.view = "dates"; }
     else if ((m = raw.match(/^dates-([a-z-]+)$/)) && TABS.some((t) => t[0] === m[1])) { state.view = "dates"; state.tab = m[1]; }
     else if ((m = raw.match(/^leg-(\d+)$/))) {
@@ -335,11 +403,107 @@
         ${e.notes ? `<div class="enotes">${esc(e.notes)}</div>` : ""}
       </div>
       <div class="eact">
-        <a target="_blank" rel="noopener" class="btn sm" href="${esc(C.mapsUrl(q, e.city))}" title="Open in Google Maps">📍</a>
-        ${e.url ? `<a target="_blank" rel="noopener" class="btn sm" href="${esc(e.url)}" title="Open link">🔗</a>` : ""}
-        ${canEdit() ? `<button type="button" class="btn sm" data-edit="${esc(e.id)}" title="Edit">✏️</button>` : ""}
+        <div class="eact-btns">
+          <a target="_blank" rel="noopener" class="btn sm" href="${esc(C.mapsUrl(q, e.city))}" title="Open in Google Maps">📍</a>
+          ${e.url ? `<a target="_blank" rel="noopener" class="btn sm" href="${esc(e.url)}" title="Open link">🔗</a>` : ""}
+          ${canEdit() ? `<button type="button" class="btn sm" data-edit="${esc(e.id)}" title="Edit">✏️</button>` : ""}
+        </div>
+        ${voteWidget(e)}
       </div>
     </div>`;
+  }
+
+  // ---------- thumbs-up / double thumbs-up on planning items ----------
+  const THUMB_PATH = "M1 21h4V9H1v12zm22-11c0-1.1-.9-2-2-2h-6.31l.95-4.57.03-.32c0-.41-.17-.79-.44-1.06L14.17 1 7.59 7.59C7.22 7.95 7 8.45 7 9v10c0 1.1.9 2 2 2h9c.83 0 1.54-.5 1.84-1.22l3.02-7.05c.09-.23.14-.47.14-.73v-2z";
+  function thumbSvg(cls) { return `<svg class="th ${cls}" viewBox="0 0 24 24" aria-hidden="true"><path d="${THUMB_PATH}"/></svg>`; }
+  const VOTE_WORD = ["no vote", "👍", "👍👍"];
+  function voteWidget(e) {
+    const me = canEdit() ? actingPerson() : "";
+    const sum = C.voteSummary(state.votes, e.id, me);
+    const mine = sum.mine;
+    const can = !!me;
+    const tip = !can ? "Claim yourself to vote"
+      : mine === 0 ? "Click for 👍 · again for 👍👍 · again to clear"
+      : mine === 1 ? "You gave 👍 — click for 👍👍"
+      : "You gave 👍👍 — click to clear";
+    const summary = sum.count ? `${sum.count} ${sum.count === 1 ? "person" : "people"} · weight ${sum.weight}${sum.doubles ? ` (${sum.doubles} double)` : ""}` : "No thumbs-up yet";
+    const names = sum.voters.map((v) => `<span class="vn${v.person === me ? " me" : ""}" title="${esc(v.person)} ${VOTE_WORD[v.level]}">${esc(v.person)}${v.level === 2 ? "²" : ""}</span>`).join("<i> · </i>");
+    const vas = can && state.claimed.length > 1 && state.person === ALL
+      ? `<div class="vas">Voting as ${state.claimed.map((p) => `<button type="button" data-vote-as="${esc(p)}" class="${p === me ? "on" : ""}">${esc(p)}</button>`).join("")}</div>` : "";
+    const picker = can ? `<div class="vpick" role="group" aria-label="Choose your vote">
+        <div class="vrow">
+          <button type="button" class="vo${mine === 0 ? " on" : ""}" data-vote-set="0" data-vote-entry="${esc(e.id)}" title="No vote" aria-label="No vote"><span class="vnone">⊘</span></button>
+          <button type="button" class="vo${mine === 1 ? " on" : ""}" data-vote-set="1" data-vote-entry="${esc(e.id)}" title="Thumbs-up" aria-label="Thumbs-up">${thumbSvg("t1")}</button>
+          <button type="button" class="vo${mine === 2 ? " on" : ""}" data-vote-set="2" data-vote-entry="${esc(e.id)}" title="Double thumbs-up" aria-label="Double thumbs-up"><span class="dbl">${thumbSvg("t1")}${thumbSvg("t2")}</span></button>
+        </div>${vas}</div>` : "";
+    return `<div class="vote v${mine}${sum.count ? " has" : ""}${can ? " can" : " ro"}" data-vote-for="${esc(e.id)}">
+      <button type="button" class="vbtn" data-vote-cycle="${esc(e.id)}" title="${esc(tip + " — " + summary)}" aria-label="${esc(summary + ". " + tip)}">
+        <span class="vthumbs">${thumbSvg("t1")}${mine === 2 ? thumbSvg("t2") : ""}</span><span class="vcount">(${sum.count})</span>
+      </button>${picker}
+      ${names ? `<div class="vnames" aria-label="Voted: ${esc(C.voteNames(sum.voters))}">${names}</div>` : ""}
+    </div>`;
+  }
+  function refreshVoteWidgets(id, anim) {
+    const e = state.entries.find((x) => x.id === id);
+    if (!e) return;
+    $$(".vote[data-vote-for]").filter((el) => el.dataset.voteFor === id).forEach((el) => {
+      const tmp = document.createElement("div");
+      tmp.innerHTML = voteWidget(e).trim();
+      const n = tmp.firstElementChild;
+      if (anim != null) { n.classList.add("pop-" + anim); setTimeout(() => n.classList.remove("pop-" + anim), 900); }
+      el.replaceWith(n);
+    });
+  }
+  async function castVote(entryId, level) {
+    const actor = canEdit() ? actingPerson() : "";
+    if (!actor) return openClaim();
+    const e = state.entries.find((x) => x.id === entryId);
+    if (!e) return;
+    const id = C.voteId(entryId, actor);
+    let v = state.votes.find((x) => x.id === id);
+    const prev = v ? v.level : 0;
+    if (level === prev) return;
+    const now = new Date().toISOString();
+    if (!v) { v = C.normalizeVote({ entry_id: entryId, person: actor, level, created_at: now, updated_at: now }); state.votes.push(v); }
+    else { v.level = level; v.updated_at = now; }
+    setActor(actor);
+    refreshVoteWidgets(entryId, level);            // optimistic + animate
+    try {
+      await Store.saveVote(v);
+      Store.logEvent({ entry_id: entryId, entry_title: e.title, category: e.category, action: "vote", actor, level, detail: `${prev}→${level}`, people: C.realPeople({ people: (e.people || []).concat(e.owner || []) }), shared: e.shared });
+    } catch (err) {
+      v.level = prev; refreshVoteWidgets(entryId, null);
+      toast("Couldn't save your vote (" + err.message + "). Try again.");
+    }
+  }
+  function wireVotes() {
+    let lpTimer = null, lpFired = false;
+    document.addEventListener("pointerdown", (ev) => {
+      const b = ev.target.closest && ev.target.closest(".vbtn");
+      if (!b || ev.pointerType === "mouse") return;
+      lpFired = false; clearTimeout(lpTimer);
+      lpTimer = setTimeout(() => { lpFired = true; const w = b.closest(".vote"); if (w && w.classList.contains("can")) w.classList.add("open"); }, 450);
+    });
+    ["pointerup", "pointercancel"].forEach((n) => document.addEventListener(n, () => clearTimeout(lpTimer)));
+    document.addEventListener("contextmenu", (ev) => { if (ev.target.closest && ev.target.closest(".vbtn")) ev.preventDefault(); });
+    document.addEventListener("click", (ev) => {
+      const t = ev.target;
+      $$(".vote.open").forEach((w) => { if (!w.contains(t)) w.classList.remove("open"); });
+      const as = t.closest("[data-vote-as]");
+      if (as) { setActor(as.dataset.voteAs); $$(".vote[data-vote-for]").forEach((w) => refreshVoteWidgets(w.dataset.voteFor, null)); return; }
+      const set = t.closest("[data-vote-set]");
+      if (set) { ev.preventDefault(); const w = set.closest(".vote"); if (w) w.classList.remove("open"); castVote(set.dataset.voteEntry, +set.dataset.voteSet); return; }
+      const cyc = t.closest("[data-vote-cycle]");
+      if (cyc) {
+        ev.preventDefault();
+        if (lpFired) { lpFired = false; return; }
+        const w = cyc.closest(".vote");
+        if (w && w.classList.contains("open")) { w.classList.remove("open"); return; }
+        const me = canEdit() ? actingPerson() : "";
+        const mine = me ? C.voteSummary(state.votes, cyc.dataset.voteCycle, me).mine : 0;
+        castVote(cyc.dataset.voteCycle, C.nextVoteLevel(mine));
+      }
+    });
   }
   function addButtons(date, time, cats) {
     return (cats || ADD_CATS).map((c) => `<button type="button" class="add a-${c}" data-add="${c}" data-date="${esc(date || "")}" data-time="${esc(time || "")}" title="Add ${CAT[c].label.toLowerCase()}">+ ${CAT[c].icon} ${CAT[c].label}</button>`).join("");
@@ -515,7 +679,8 @@
       ${mates.length ? `<div class="g-mates"><span class="muted">${state.person === ALL ? "Travelers" : "With"}:</span> ${chips(mates)}</div>` : ""}
       <h3>Flights</h3>
       <ul class="g-fl">${fl.map((f) => `<li data-legs="${f.legs.join(",")}" tabindex="0"><b>${esc(f.route.replace(/\s*\(.*\)/, ""))}</b> <span>${esc(f.date.replace(/, 2027/, ""))}</span><small>${esc(f.carrier)} · ${esc(f.time)}</small></li>`).join("") || '<li class="muted">None</li>'}</ul>
-      <div class="g-store ${st.mode}">${st.mode === "nocodb" ? "🟢" : "⚪"} ${esc(st.note)}</div>`;
+      <div class="g-store ${st.mode}">${st.mode === "nocodb" ? "🟢" : "⚪"} ${esc(st.note)}</div>
+      <div class="g-store ${state.res.votes === "nocodb" && state.res.activity === "nocodb" ? "nocodb" : ""}">${state.res.votes === "nocodb" && state.res.activity === "nocodb" ? "🟢 Votes & history synced" : "⚪ Votes & history: this device only"}</div>`;
     const ss = $("#store-status");
     ss.textContent = st.mode === "nocodb" ? "● Synced" : "○ Not connected";
     ss.className = "store-status " + st.mode;
@@ -591,12 +756,22 @@
       e.nc_id = base.nc_id; e.local = base.local; e.created_at = base.created_at;
       e.created_by = base.created_by || actor; e.updated_by = actor; e.seeded = base.seeded;
       if (!e.title) { $("#entry-err").textContent = "Add a title."; return; }
-      try { await Store.upsert(e); $("#entry-dlg").close(); if (state.view === "dates") state.day = e.date; renderAll(); }
-      catch (x) { $("#entry-err").textContent = x.message + " — try again."; }
+      const isNew = !editing;
+      const changed = isNew ? [] : C.diffFields(base, e);
+      try {
+        await Store.upsert(e);
+        if (isNew || changed.length) Store.logEvent({ entry_id: e.id, entry_title: e.title, category: e.category, action: isNew ? "add" : "edit", actor, detail: changed.join(", "), people: e.people.concat(e.owner || []), shared: e.shared });
+        $("#entry-dlg").close(); if (state.view === "dates") state.day = e.date; renderAll();
+      } catch (x) { $("#entry-err").textContent = x.message + " — try again."; }
     });
     $("#entry-del").addEventListener("click", async () => {
       if (!editing || !confirm("Delete this item?")) return;
-      try { await Store.remove(editing); $("#entry-dlg").close(); renderAll(); } catch (x) { $("#entry-err").textContent = x.message; }
+      const gone = editing;
+      try {
+        await Store.remove(gone);
+        Store.logEvent({ entry_id: gone.id, entry_title: gone.title, category: gone.category, action: "delete", actor: actingPerson(), people: (gone.people || []).concat(gone.owner || []), shared: gone.shared });
+        $("#entry-dlg").close(); renderAll();
+      } catch (x) { $("#entry-err").textContent = x.message; }
     });
   }
 
@@ -651,14 +826,113 @@
     mt.addEventListener("click", () => setOpen($("#map-card").classList.contains("collapsed")));
   }
 
+
+  // ---------- Planner log (history, contributions, per-person drill-down) ----------
+  const CAT_TAB = { stay: "stays", meal: "dining", activity: "activities", note: "notes" };
+  const ACT_ICON = { add: "➕", edit: "✏️", delete: "🗑️", vote: "👍" };
+  function describeEvent(ev) {
+    const title = `<b>${esc(ev.entry_title || "(removed item)")}</b>`;
+    const cat = ev.category && CAT[ev.category] ? CAT[ev.category].label.toLowerCase() + " " : "";
+    if (ev.action === "add") return `added ${cat}${title}`;
+    if (ev.action === "edit") return `edited ${title}${ev.detail ? ` <span class="muted">(${esc(ev.detail)})</span>` : ""}`;
+    if (ev.action === "delete") return `deleted ${title}`;
+    if (ev.level === 2) return `gave 👍👍 to ${title}`;
+    if (ev.level === 1) return `gave 👍 to ${title}`;
+    return `removed their vote on ${title}`;
+  }
+  function eventRow(ev, opts) {
+    opts = opts || {};
+    const who = opts.noActor ? "" : `<span class="tag p-${esc(String(ev.actor).toLowerCase())}">${esc(ev.actor || "?")}</span> `;
+    const when = C.fmtDateTime(ev.created_at);
+    return `<li class="ev ev-${esc(ev.action)}"><span class="evi">${ACT_ICON[ev.action] || "•"}</span>
+      <span class="evt">${who}${describeEvent(ev)}</span><time class="evw" title="${esc(ev.created_at)}">${esc(when || "earlier")}</time></li>`;
+  }
+  function itemRow(id, e, right) {
+    const title = e ? e.title : "(removed item)";
+    const cat = e && CAT[e.category] ? CAT[e.category].icon : "•";
+    const sub = [e && e.date ? fmtDay(e.date) : "", e && e.proposed ? "Proposed · from " + (e.source || "Ben") : ""].filter(Boolean).join(" · ");
+    const open = e && !e.deleted ? `data-open-entry="${esc(id)}"` : "disabled";
+    return `<li class="irow"><button type="button" class="ilink" ${open}><span class="evi">${cat}</span><span class="evt"><b>${esc(title)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span></button>${right ? `<span class="ir">${right}</span>` : ""}</li>`;
+  }
+  function renderLog() {
+    const host = $("#content");
+    const ctx = C.buildActivity({ person: state.person, entries: state.entries, votes: state.votes, log: state.log });
+    const order = C.TRAVELERS.concat(Object.keys(ctx.stats).filter((p) => !C.TRAVELERS.includes(p)));
+    const scope = state.person === ALL
+      ? "Showing the shared items only — claim yourself (top-left) to include your private ones."
+      : `Showing activity on items ${esc(state.person)} can see.`;
+    const head = (title, back) => `<div class="logbar">${back ? `<button type="button" class="btn sm" data-log-back>← Planner log</button>` : `<a class="btn sm" href="#all">← Planner</a>`}<h2>${title}</h2></div><p class="muted logscope">${scope}</p>`;
+
+    if (state.logPerson) {
+      const p = state.logPerson, d = C.personDetail(ctx, p), s = d.stats || { added: 0, edited: 0, deleted: 0, voted: 0, doubles: 0 };
+      const list = (items, empty) => items.length ? `<ul class="ilist">${items.join("")}</ul>` : `<p class="muted">${empty}</p>`;
+      host.innerHTML = `${head(`<span class="tag p-${esc(p.toLowerCase())}">${esc(p)}</span> Contributions`, true)}
+        <div class="statrow"><span><b>${s.added}</b> added</span><span><b>${s.edited}</b> edits</span><span><b>${s.deleted}</b> deletes</span><span><b>${s.voted}</b> thumbs-up given${s.doubles ? ` <small>(${s.doubles} double)</small>` : ""}</span></div>
+        <section class="logsec"><h3>Items they created <small>${d.created.length}</small></h3>
+          ${list(d.created.map((e) => itemRow(e.id, e, e.proposed ? "" : "")), "Nothing created yet.")}</section>
+        <section class="logsec"><h3>Items they edited <small>${d.edited.length}</small></h3>
+          ${list(d.edited.map((x) => itemRow(x.entry_id, ctx.byId.get(x.entry_id) || { title: x.title, category: x.category }, `${x.count}×${x.deleted ? " · deleted" : ""}`)), "No edits yet.")}</section>
+        <section class="logsec"><h3>Thumbs-up given <small>${d.voted.length}</small></h3>
+          ${list(d.voted.map((x) => itemRow(x.entry.id, x.entry, x.level === 2 ? `<span class="lv">👍👍</span>` : `<span class="lv">👍</span>`)), "No thumbs-up yet.")}</section>
+        <section class="logsec"><h3>Recent activity</h3>${d.events.length ? `<ul class="feed">${d.events.slice(0, 20).map((ev) => eventRow(ev, { noActor: true })).join("")}</ul>` : '<p class="muted">Nothing yet.</p>'}</section>`;
+      return;
+    }
+
+    const max = Math.max(1, ...order.map((p) => ctx.stats[p].total));
+    const w = (n) => (n / max * 100).toFixed(1) + "%";
+    const bars = order.map((p) => {
+      const s = ctx.stats[p], ed = s.edited + s.deleted;
+      const label = `${p}: ${s.added} added, ${ed} edited, ${s.voted} thumbs-up`;
+      return `<div class="bar-row"><button type="button" class="bar-name" data-log-person="${esc(p)}">${esc(p)}</button>
+        <div class="bar" role="img" aria-label="${esc(label)}" title="${esc(label)}"><i class="seg a" style="width:${w(s.added)}"></i><i class="seg e" style="width:${w(ed)}"></i><i class="seg v" style="width:${w(s.voted)}"></i></div>
+        <span class="bar-total">${s.total}</span></div>`;
+    }).join("");
+    const cards = order.map((p) => {
+      const s = ctx.stats[p];
+      return `<button type="button" class="pcard" data-log-person="${esc(p)}"><span class="avatar p-${esc(p.toLowerCase())}">${esc(p[0])}</span>
+        <span class="pname">${esc(p)}</span><span class="psub">➕ ${s.added} · ✏️ ${s.edited + s.deleted} · 👍 ${s.voted}</span></button>`;
+    }).join("");
+    const shown = ctx.events.slice(0, state.logMore);
+    host.innerHTML = `${head("Planner log", false)}
+      <section class="logsec"><h3>Contributions by person</h3>
+        <div class="bars">${bars}</div>
+        <div class="legend2"><span><i class="seg a"></i> Added</span><span><i class="seg e"></i> Edited / deleted</span><span><i class="seg v"></i> Thumbs-up given</span></div></section>
+      <section class="logsec"><h3>People <small>tap for details</small></h3><div class="pcards">${cards}</div></section>
+      <section class="logsec"><h3>Recent activity <small>${ctx.events.length}</small></h3>
+        ${shown.length ? `<ul class="feed">${shown.map((ev) => eventRow(ev)).join("")}</ul>` : '<p class="muted">No activity yet — add, edit or 👍 an item and it shows up here.</p>'}
+        ${ctx.events.length > shown.length ? `<button type="button" class="btn sm" data-log-more>Show more</button>` : ""}</section>`;
+  }
+  function openEntryInSections(id) {
+    const e = state.entries.find((x) => x.id === id);
+    if (!e) return;
+    state.view = "sections"; state.activeSeq = null; state.tab = CAT_TAB[e.category] || "all";
+    if (state.tab !== "all") state.openSecs.add(state.tab);
+    setHash(); renderAll();
+    requestAnimationFrame(() => {
+      const el = $$(".entry[data-entry]").find((n) => n.dataset.entry === id);
+      if (el) { el.scrollIntoView({ block: "center" }); el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 1800); }
+    });
+  }
+  function wireLog() {
+    document.addEventListener("click", (ev) => {
+      const t = ev.target;
+      const pp = t.closest("[data-log-person]");
+      if (pp) { state.logPerson = pp.dataset.logPerson; setHash(); renderAll(); window.scrollTo({ top: 0 }); return; }
+      if (t.closest("[data-log-back]")) { state.logPerson = null; setHash(); renderAll(); return; }
+      if (t.closest("[data-log-more]")) { state.logMore += 30; renderAll(); return; }
+      const oe = t.closest("[data-open-entry]");
+      if (oe) openEntryInSections(oe.dataset.openEntry);
+    });
+  }
+
   // ---------- render all ----------
   function renderAll() {
     renderPerson(); renderTabs();
     document.body.dataset.view = state.view;
-    try { if (state.view === "dates") renderDates(); else renderSections(); }
+    try { if (state.view === "log") renderLog(); else if (state.view === "dates") renderDates(); else renderSections(); }
     catch (e) { console.error(e); $("#content").innerHTML = `<p class="err">Render error: ${esc(e.message)}</p>`; }
     renderGlance();
-    refreshMap();
+    if (state.view !== "log") { refreshMap(); setTimeout(resizeMap, 60); }
   }
   function mapLegs() {
     const legs = vLegs();
@@ -801,10 +1075,11 @@
     state.claimed = state.claimed.filter((p) => known.has(p));
     const savedPerson = localStorage.getItem(LS.person);
     if (savedPerson && isClaimed(savedPerson)) state.person = savedPerson;
-    wirePerson(); wireTabs(); wireEntry(); wireContent(); initResizer();
+    wirePerson(); wireTabs(); wireEntry(); wireContent(); wireVotes(); wireLog(); initResizer();
     try { await loadData(); } catch (e) { $("#content").innerHTML = `<p class="err">Could not load itinerary: ${esc(e.message)}</p>`; return; }
     await Store.init();
     await Store.load();
+    await Store.loadAux();
     if (!location.hash) history.replaceState(null, "", "#all");
     applyHash();
     window.addEventListener("hashchange", applyHash);

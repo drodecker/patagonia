@@ -65,12 +65,13 @@
   }
 
   /** Entries: All sees shared ones; a person sees what they own or are tagged on. */
+  /** Viewing rule for one planning item (ignores the deleted flag). */
+  function canSeeEntry(e, person) {
+    if (!person || person === ALL) return !!e.shared;
+    return e.owner === person || (e.people || []).includes(person);
+  }
   function visibleEntries(entries, person) {
-    return (entries || []).filter((e) => {
-      if (e.deleted) return false;
-      if (!person || person === ALL) return !!e.shared;
-      return e.owner === person || (e.people || []).includes(person);
-    });
+    return (entries || []).filter((e) => !e.deleted && canSeeEntry(e, person));
   }
 
   // ---- time parsing ----
@@ -256,19 +257,29 @@
     return rec;
   }
 
+  /** Parse ISO or NocoDB-style ("2026-12-02 09:02:05+00:00") timestamps; NaN if unparseable. */
+  function ts(v) {
+    if (v == null || v === "") return NaN;
+    const raw = String(v).trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return Date.parse(raw + "T12:00:00");
+    return Date.parse(raw.replace(" ", "T"));
+  }
   /** Short date in the user's zone (America/Los_Angeles): "Feb 2" or "Feb 2, 2025" if not this year. */
   function fmtShortDate(iso, zone) {
-    if (!iso) return "";
-    const raw = String(iso);
-    const d = /T|Z|[+-]\d\d:\d\d$/.test(raw) || /\d{4}-\d{2}-\d{2}$/.test(raw)
-      ? new Date(/T/.test(raw) ? raw : raw.slice(0, 10) + "T12:00:00")
-      : new Date(raw);
-    if (isNaN(+d)) return "";
+    const n = ts(iso);
+    if (isNaN(n)) return "";
+    const d = new Date(n);
     zone = zone || "America/Los_Angeles";
     const fmt = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: zone });
     const parts = Object.fromEntries(fmt.formatToParts(d).map((x) => [x.type, x.value]));
     const nowParts = Object.fromEntries(fmt.formatToParts(new Date()).map((x) => [x.type, x.value]));
     return parts.year === nowParts.year ? `${parts.month} ${parts.day}` : `${parts.month} ${parts.day}, ${parts.year}`;
+  }
+  /** "Dec 2, 3:44 PM" in the user's zone. */
+  function fmtDateTime(iso, zone) {
+    const n = ts(iso);
+    if (isNaN(n)) return "";
+    return fmtShortDate(iso, zone) + ", " + new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone: zone || "America/Los_Angeles" }).format(new Date(n));
   }
   function attribution(e, zone) {
     e = e || {};
@@ -283,11 +294,154 @@
     return created + " — Edited by " + e.updated_by + (uDate ? " · " + uDate : "");
   }
 
+
+  // ---- votes (thumbs-up / double thumbs-up on planning items) ----
+  const VOTE_MAX = 2;
+  const str = (v) => (v == null ? "" : String(v));
+  function nextVoteLevel(l) { return (((+l) || 0) + 1) % (VOTE_MAX + 1); }
+  function voteId(entryId, person) { return entryId + "::" + person; }
+  function normalizeVote(r) {
+    r = r || {};
+    const entry_id = str(r.entry_id), person = str(r.person);
+    let level = Math.round(+r.level);
+    if (!(level >= 0)) level = 0;
+    if (level > VOTE_MAX) level = VOTE_MAX;
+    return {
+      id: str(r.vote_id || r.id) || voteId(entry_id, person),
+      nc_id: r.Id != null ? r.Id : r.nc_id != null ? r.nc_id : null,
+      entry_id, person, level, created_at: str(r.created_at), updated_at: str(r.updated_at),
+    };
+  }
+  function voteToRecord(v) {
+    const rec = { vote_id: v.id, entry_id: v.entry_id, person: v.person, level: v.level, created_at: v.created_at || null, updated_at: v.updated_at || null };
+    if (v.nc_id != null) rec.Id = v.nc_id;
+    return rec;
+  }
+  /** One row per (entry, person): keep the newest (two devices may both have created the row). */
+  function dedupeVotes(list) {
+    const m = new Map();
+    (list || []).forEach((v) => {
+      const o = m.get(v.id);
+      if (!o || (ts(v.updated_at) || 0) >= (ts(o.updated_at) || 0)) m.set(v.id, v);
+    });
+    return Array.from(m.values());
+  }
+  /** {count, doubles, weight, voters:[{person,level}], by:{person:level}, mine} for one item. */
+  function voteSummary(votes, entryId, me) {
+    const by = {};
+    (votes || []).forEach((v) => { if (v.entry_id === entryId && v.level > 0) by[v.person] = v.level; });
+    const order = TRAVELERS.concat(Object.keys(by).filter((p) => !TRAVELERS.includes(p)));
+    const voters = [];
+    order.forEach((p) => { if (by[p]) voters.push({ person: p, level: by[p] }); });
+    return {
+      count: voters.length, doubles: voters.filter((v) => v.level === 2).length,
+      weight: voters.reduce((a, v) => a + v.level, 0), voters, by, mine: me ? by[me] || 0 : 0,
+    };
+  }
+  /** "Ben · Larry²" (² = double thumbs-up). */
+  function voteNames(voters) { return (voters || []).map((v) => v.person + (v.level === 2 ? "²" : "")).join(" · "); }
+
+  // ---- activity log (planner history) ----
+  const ACTIONS = ["add", "edit", "delete", "vote"];
+  function newLogId() { return "a_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+  function splitList(v) { return Array.isArray(v) ? v : String(v || "").split(/[,;]/).map((x) => x.trim()).filter(Boolean); }
+  function normalizeLog(r) {
+    r = r || {};
+    const action = ACTIONS.includes(String(r.action)) ? String(r.action) : "edit";
+    const lv = r.level === "" || r.level == null ? null : Math.max(0, Math.min(VOTE_MAX, Math.round(+r.level) || 0));
+    return {
+      id: str(r.log_id || r.id) || newLogId(),
+      nc_id: r.Id != null ? r.Id : r.nc_id != null ? r.nc_id : null,
+      entry_id: str(r.entry_id), entry_title: str(r.entry_title), category: str(r.category),
+      action, actor: str(r.actor), level: lv, detail: str(r.detail),
+      people: splitList(r.people), shared: toBool(r.shared), created_at: str(r.created_at),
+    };
+  }
+  function logToRecord(x) {
+    return {
+      log_id: x.id, entry_id: x.entry_id, entry_title: x.entry_title, category: x.category, action: x.action, actor: x.actor,
+      level: x.level == null ? null : x.level, detail: x.detail || "", people: (x.people || []).join(","), shared: !!x.shared,
+      created_at: x.created_at || null,
+    };
+  }
+  const DIFF_FIELDS = ["title", "place", "category", "date", "start_time", "end_time", "city", "url", "notes", "shared", "people"];
+  /** Names of user-visible fields that differ between two entries. */
+  function diffFields(a, b) {
+    const norm = (v) => (Array.isArray(v) ? v.slice().sort().join(",") : v == null ? "" : String(v));
+    return DIFF_FIELDS.filter((k) => norm((a || {})[k]) !== norm((b || {})[k]));
+  }
+
+  /**
+   * Merge the activity log with what the entries/votes tables already imply (older rows may predate the log),
+   * keep only what `person` may see, and compute per-person contribution stats.
+   * Counting rules: added = visible, non-deleted items created_by the person (seeded proposals count for Ben);
+   * edited = edit events (deletes counted separately); voted = current non-zero votes on visible items.
+   */
+  function buildActivity(o) {
+    const person = o.person || ALL;
+    const entries = o.entries || [], votes = o.votes || [], log = o.log || [];
+    const byId = new Map(entries.map((e) => [e.id, e]));
+    const raw = log.map((x) => Object.assign({}, x));
+    const logged = (pred) => log.some(pred);
+    const snap = (e, extra) => Object.assign({ entry_id: e.id, entry_title: e.title, category: e.category, level: null, detail: "", people: e.people || [], shared: !!e.shared, synthetic: true }, extra);
+    entries.forEach((e) => {
+      if (e.created_by && e.created_at && !logged((x) => x.action === "add" && x.entry_id === e.id))
+        raw.push(snap(e, { id: "syn-add-" + e.id, action: "add", actor: e.created_by, created_at: e.created_at }));
+      const same = e.updated_at === e.created_at && e.updated_by === e.created_by;
+      if (e.updated_by && e.updated_at && !same && !logged((x) => (x.action === "edit" || x.action === "delete") && x.entry_id === e.id))
+        raw.push(snap(e, { id: "syn-edit-" + e.id, action: e.deleted ? "delete" : "edit", actor: e.updated_by, created_at: e.updated_at }));
+    });
+    votes.forEach((v) => {
+      if (v.level > 0 && !logged((x) => x.action === "vote" && x.entry_id === v.entry_id && x.actor === v.person)) {
+        const e = byId.get(v.entry_id);
+        raw.push({ id: "syn-vote-" + v.id, entry_id: v.entry_id, entry_title: e ? e.title : "", category: e ? e.category : "", action: "vote", actor: v.person,
+          level: v.level, detail: "", people: e ? e.people : [], shared: e ? !!e.shared : true, created_at: v.updated_at || v.created_at, synthetic: true });
+      }
+    });
+    const seeIt = (ev) => {
+      const e = byId.get(ev.entry_id);
+      if (e) return canSeeEntry(e, person) || (person !== ALL && ev.actor === person);
+      if (!person || person === ALL) return !!ev.shared;
+      return (ev.people || []).includes(person) || ev.actor === person;
+    };
+    const events = raw.filter(seeIt).map((ev, i) => {
+      const e = byId.get(ev.entry_id);
+      return Object.assign({}, ev, { entry_title: (e && e.title) || ev.entry_title || "(removed item)", category: (e && e.category) || ev.category, gone: !e || !!e.deleted, _i: i });
+    }).sort((a, b) => ((ts(b.created_at) || 0) - (ts(a.created_at) || 0)) || (b._i - a._i)); // same-second ties: later row first
+
+    const visEntries = entries.filter((e) => !e.deleted && canSeeEntry(e, person));
+    const stats = {};
+    const st = (p) => stats[p] || (stats[p] = { added: 0, edited: 0, deleted: 0, voted: 0, doubles: 0, total: 0 });
+    TRAVELERS.forEach(st);
+    visEntries.forEach((e) => { if (e.created_by) st(e.created_by).added++; });
+    events.forEach((ev) => { if (ev.action === "edit" && ev.actor) st(ev.actor).edited++; if (ev.action === "delete" && ev.actor) st(ev.actor).deleted++; });
+    const liveVotes = [];
+    votes.forEach((v) => {
+      const e = byId.get(v.entry_id);
+      if (v.level > 0 && e && !e.deleted && canSeeEntry(e, person)) { liveVotes.push(v); st(v.person).voted++; if (v.level === 2) st(v.person).doubles++; }
+    });
+    Object.keys(stats).forEach((p) => { const s = stats[p]; s.total = s.added + s.edited + s.deleted + s.voted; });
+    return { events, stats, visEntries, liveVotes, byId };
+  }
+  /** Drill-down for one person from a buildActivity() result. */
+  function personDetail(ctx, p) {
+    const created = ctx.visEntries.filter((e) => e.created_by === p);
+    const ed = new Map();
+    ctx.events.filter((ev) => ev.actor === p && (ev.action === "edit" || ev.action === "delete")).forEach((ev) => {
+      const k = ev.entry_id, o = ed.get(k) || { entry_id: k, title: ev.entry_title, category: ev.category, count: 0, last: ev.created_at, deleted: false };
+      o.count++; if (ev.action === "delete") o.deleted = true; ed.set(k, o);
+    });
+    const voted = ctx.liveVotes.filter((v) => v.person === p).map((v) => ({ entry: ctx.byId.get(v.entry_id), level: v.level }));
+    return { created, edited: Array.from(ed.values()), voted, events: ctx.events.filter((ev) => ev.actor === p), stats: ctx.stats[p] };
+  }
+
   return {
     DEFAULT_PERSON_CODES, TRAVELERS, CATEGORIES, ALL, SEARCH_TERMS,
     fold, unset, parsePersonCodes, resolveLastName,
     realPeople, isEarthRiver, isGroupItem, canSee, visibleLegs, visibleFlights, visibleEntries, coTravelers,
     parseClock, hhmm, annotateLegs, addDays, dateRange, tripDates, dayItems, locationAt, citiesOn, cityShort,
-    mapsUrl, searchUrl, uid, normalizeEntry, toRecord, fmtShortDate, attribution,
+    mapsUrl, searchUrl, uid, normalizeEntry, toRecord, fmtShortDate, fmtDateTime, ts, attribution,
+    canSeeEntry, VOTE_MAX, nextVoteLevel, voteId, normalizeVote, voteToRecord, dedupeVotes, voteSummary, voteNames,
+    ACTIONS, newLogId, normalizeLog, logToRecord, diffFields, buildActivity, personDetail,
   };
 });

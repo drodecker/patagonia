@@ -3,9 +3,19 @@
 Goal: give patagonia.rodecker.com a NocoDB-backed store for user-added items (meals, stays, activities, flights, notes),
 then wire the container env so the site shows **● Synced** instead of **○ Not connected**.
 
-The browser never sees the NocoDB token. nginx inside the site container proxies exactly one path,
-`/api/entries` → `${NOCODB_URL}/api/v2/tables/${NOCODB_TABLE_ID}/records`, and adds `xc-token` server-side
-(`nginx-nocodb.conf.template`, rendered by `docker-entrypoint.sh`). GET/POST/PATCH/DELETE only, 64 KB body limit.
+The browser never sees the NocoDB token. nginx inside the site container proxies up to three exact paths and adds
+`xc-token` server-side (`nginx-nocodb.conf.template` + one `nginx-nocodb-location.conf.template` block per table, rendered
+by `docker-entrypoint.sh`; 64 KB body limit):
+
+| Browser path | NocoDB table | Env var | Methods |
+|---|---|---|---|
+| `/api/entries`  | `entries`      | `NOCODB_TABLE_ID`       | GET POST PATCH DELETE |
+| `/api/votes`    | `votes`        | `NOCODB_VOTES_TABLE_ID` | GET POST PATCH |
+| `/api/activity` | `activity_log` | `NOCODB_LOG_TABLE_ID`   | GET POST (append-only) |
+
+Each maps to `${NOCODB_URL}/api/v2/tables/<table id>/records`. `votes` and `activity_log` are optional: if their
+ids are not set the site still works and keeps thumbs-up votes and the Planner log on each device only
+(shown in the side panel as "Votes & history: this device only").
 
 Verified end to end against NocoDB 0.301.3 (self-hosted, SQLite) with `scripts/nocodb_setup.py` + the site's proxy.
 
@@ -102,6 +112,37 @@ NocoDB adds `Id` (auto PK), `CreatedAt`, `UpdatedAt` itself. Column **titles mus
 | `created_at` | DateTime | Set by the app (ISO). |
 | `updated_at` | DateTime | Set by the app (ISO). |
 
+### Table `votes` (thumbs-up / double thumbs-up on planning items)
+
+One row per (item, person). Written by the browser via `/api/votes` (POST to create, PATCH `{Id, level, updated_at}` to change).
+
+| Column | Type | Notes |
+|---|---|---|
+| `vote_id` | SingleLineText | `<entry_id>::<person>` — the natural key; if two devices ever create the row the app keeps the newest. |
+| `entry_id` | SingleLineText | `entries.entry_id` of the planning item (also the ids in `proposals.json`). |
+| `person` | SingleLineText | `Dave` / `Brian` / `Ben` / `Larry` / `Jackson` (the claimed person who voted). |
+| `level` | Number | `0` = none (cleared), `1` = 👍, `2` = 👍👍. |
+| `created_at` / `updated_at` | DateTime | Set by the app (ISO). |
+
+UI rule: the count next to the icon is the **number of people** with `level > 0`; doubles are marked `²` after the name.
+
+### Table `activity_log` (history for the Planner log; append-only)
+
+Written by the browser via `/api/activity` (POST only through the proxy). Older items that predate this table are
+shown in the log too (the app synthesises "added / edited / 👍" events from `entries.created_*/updated_*` and `votes`).
+
+| Column | Type | Notes |
+|---|---|---|
+| `log_id` | SingleLineText | Client-generated unique id. |
+| `entry_id` / `entry_title` / `category` | SingleLineText | Item the event is about (title is a snapshot, so deleted items still read well). |
+| `action` | SingleSelect | `add`, `edit`, `delete`, `vote`. |
+| `actor` | SingleLineText | Person who did it. |
+| `level` | Number | For `vote`: the new level (0/1/2). Empty otherwise. |
+| `detail` | LongText | For `edit`: changed fields (e.g. `title, notes`); for `vote`: `prev→new`. |
+| `people` | SingleLineText | Comma list of people on the item at that time (used to respect visibility in the log). |
+| `shared` | Checkbox | Whether the item was shared with the group (same purpose). |
+| `created_at` | DateTime | When it happened (ISO). |
+
 ### Table `legs` (reference snapshot of `itinerary.json`; the site still reads the JSON)
 
 `seq` Number · `phase` SingleSelect(`pre`,`earth-river`,`post`,`home`) · `date` Date · `day` · `start_time` · `end_time` ·
@@ -117,7 +158,7 @@ NocoDB adds `Id` (auto PK), `CreatedAt`, `UpdatedAt` itself. Column **titles mus
 
 ### Manual creation (if the script can't be used)
 
-Create the three tables in the UI with the exact titles above (Fields → + → type). Then seed `legs`/`flights` by
+Create the five tables in the UI with the exact titles above (Fields → + → type). Then seed `legs`/`flights` by
 importing `itinerary.csv` / `flights.csv` (Base → ⋯ → **Upload CSV**, map columns by name). Then import `proposals.json` entries
 (or run the script) so Ben's proposed BA plan is present; leave other `entries` empty for user-added items.
 
@@ -137,12 +178,16 @@ NOCODB_URL=https://nocodb.rodecker.com        # or http://nocodb:8080 on the com
 NOCODB_API_TOKEN=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 NOCODB_BASE_ID=pxxxxxxxxxxxxxx                # informational / for the setup script
 NOCODB_TABLE_ID=mxxxxxxxxxxxxxx               # id of table `entries` (printed by the script; UI: table ⋯ → Copy Table ID)
+NOCODB_VOTES_TABLE_ID=mxxxxxxxxxxxxxx         # id of table `votes`        (optional — thumbs-up votes shared across devices)
+NOCODB_LOG_TABLE_ID=mxxxxxxxxxxxxxx           # id of table `activity_log` (optional — Planner log shared across devices)
 PERSON_CODES=                                 # e.g. "<JacksonLastName>:Jackson" — adds to built-in Rodecker/Kante/Manahan/Maddox
 MAP_PROVIDER=mapbox
 MAPBOX_TOKEN=pk....
 ```
 
-Then `docker compose up -d --build`. The container log line should read `storage=nocodb`.
+Then `docker compose up -d --build`. The container log line should read `storage=nocodb resources=entries,votes,activity`.
+
+**Upgrading an existing deployment:** re-run `python3 scripts/nocodb_setup.py` (idempotent — it only adds the missing `votes` / `activity_log` tables and columns, and leaves existing rows alone), add the two printed ids to `.env`, then rebuild.
 
 All three of `NOCODB_URL`, `NOCODB_API_TOKEN`, `NOCODB_TABLE_ID` must be set, otherwise the container serves the
 no-proxy config (`/api/*` → 503) and the app runs in device-only mode with a visible **Not connected** note.
@@ -151,15 +196,19 @@ no-proxy config (`/api/*` → 503) and the app runs in device-only mode with a v
 
 ```bash
 curl -s https://patagonia.rodecker.com/api/entries?limit=1       # → {"list":[...],"pageInfo":{...}}  (not 503/401)
+curl -s https://patagonia.rodecker.com/api/votes?limit=1         # → {"list":[...]}   (404 = NOCODB_VOTES_TABLE_ID not set)
+curl -s https://patagonia.rodecker.com/api/activity?limit=1      # → {"list":[...]}   (404 = NOCODB_LOG_TABLE_ID not set)
+curl -s -o /dev/null -w "%{http_code}\n" -X DELETE https://patagonia.rodecker.com/api/activity   # → 403 (append-only)
 curl -s https://patagonia.rodecker.com/config.js | grep STORAGE  # → STORAGE: "nocodb"   (and no token in this file)
 python3 scripts/nocodb_setup.py --check                          # → all OK
 ```
 
 In the browser: top-right pill **● Synced**; claim a person (last name), add a meal in **By date**, reload on another
-device → it appears there (and in **All** if "Share with the group" was ticked).
+device → it appears there (and in **All** if "Share with the group" was ticked). Click an item's 👍 → count `(1)` and your
+name under the icon; the **Planner log** link (top bar) lists the add / edit / 👍 events and the per-person chart.
 
 ## Security notes
 
-Deliberately basic (temporary trip site): anyone who can reach the site can read/write `entries` through the proxy;
-person claims are a client-side last-name check. The proxy limits access to that one table's records endpoint, strips
+Deliberately basic (temporary trip site): anyone who can reach the site can read/write `entries` and `votes` (and append to `activity_log`) through the proxy;
+person claims are a client-side last-name check. The proxy limits access to those tables' records endpoints, strips
 cookies/auth headers, and keeps the token server-side. Rotate the token after the trip.

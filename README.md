@@ -41,6 +41,8 @@ covering that time (`from_city` / `to_city` in `itinerary.json`).
 - `flights.json` / `flights.csv` — flights table.
 - User-added entries — NocoDB table `entries` via the same-origin proxy `/api/entries`, or device-only `localStorage`
   when NocoDB isn't configured (visible **Not connected** note). Schema: `docs/NOCODB_SETUP.md`.
+- Thumbs-up votes — NocoDB table `votes` via `/api/votes`; history — table `activity_log` via `/api/activity` (both optional;
+  device-only `localStorage` when their table ids aren't set).
 - `proposals.json` — Ben's proposed Buenos Aires plan (Feb 13–18, shared with Ben, Dave, Larry). Rendered as
   **Proposed · from Ben** items (unconfirmed; estimates only). Feb 16–17 proposals are flagged
   **conflicts with call-center search**; the itinerary call-center block is kept. Shown in Stays, Dining,
@@ -56,9 +58,22 @@ covering that time (`from_city` / `to_city` in `itinerary.json`).
 | `NOCODB_URL` | NocoDB origin (+ optional sub-path), e.g. `https://nocodb.rodecker.com` |
 | `NOCODB_API_TOKEN` | NocoDB API token — **server-side only**, injected by nginx as `xc-token` |
 | `NOCODB_TABLE_ID` | Id of table `entries` |
+| `NOCODB_VOTES_TABLE_ID` | Id of table `votes` (optional; thumbs-ups shared between devices) |
+| `NOCODB_LOG_TABLE_ID` | Id of table `activity_log` (optional; Planner log shared between devices) |
 | `NOCODB_BASE_ID` | Base id (used by `scripts/nocodb_setup.py`) |
 
 NocoDB setup for an agent: **`docs/NOCODB_SETUP.md`** (+ `scripts/nocodb_setup.py`).
+
+## Thumbs-up voting & Planner log
+
+- Every planning item (meal, stay, activity, note, proposal) has a 👍 control with a count of **people** who voted: hollow `(0)`
+  when nobody has. Click → 👍, click again → 👍👍 (double), third click → none. A pop animation plays; hovering (or
+  long-pressing on a phone) shows the three choices (none · 👍 · 👍👍). Voters' names appear tiny under the icon
+  (`Ben · Larry²`, ² = double). Voting needs a claimed person (the acting identity; if several are claimed on one device
+  and "All" is selected, a small "Voting as" switch appears). Unclaimed visitors see the counts but cannot vote.
+- **Planner log** (subtle link top-right, `#log`): recent activity feed (added / edited / deleted / 👍, with times in Pacific),
+  a contributions-by-person chart, a list of people; click a person (`#log-ben`) for the items they created and edited and
+  the items they thumbs-upped (👍 / 👍👍). The log only shows activity on items the current viewer may see.
 
 ## Run
 
@@ -71,11 +86,11 @@ python3 -m http.server 8765         # http://127.0.0.1:8765
 ## Hash links
 
 `#all` `#pre` `#earth-river` `#post` `#home` `#flights` `#stays` `#dining` `#activities` `#notes` (By section) ·
-`#dates` · `#day-2027-02-13` (By date) · `#leg-25` (open a leg).
+`#dates` · `#day-2027-02-13` (By date) · `#leg-25` (open a leg) · `#log` · `#log-ben` (Planner log).
 
 ## Tests
 
 ```bash
-node --test tests/visibility.test.js     # claim + visibility rules, location-at-time, entry schema
+node --test tests/visibility.test.js     # claim + visibility rules, location-at-time, entry schema, vote + activity logic
 python3 tests/mock_nocodb.py 8899 TOKEN TABLEID   # fake NocoDB records API for proxy testing
 ```

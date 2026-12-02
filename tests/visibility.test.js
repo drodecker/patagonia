@@ -159,3 +159,81 @@ test("deleted entries are hidden from every viewer", () => {
   assert.deepEqual(C.visibleEntries(E, C.ALL).map((e) => e.id), ["a"]);
   assert.deepEqual(C.visibleEntries(E, "Dave").map((e) => e.id), ["a"]);
 });
+
+// ---------- thumbs-up voting + Planner log ----------
+test("vote level cycles 0→1→2→0 and summaries count people, not weight", () => {
+  assert.deepEqual([0, 1, 2].map(C.nextVoteLevel), [1, 2, 0]);
+  const V = [
+    C.normalizeVote({ entry_id: "x", person: "Larry", level: 2 }),
+    C.normalizeVote({ entry_id: "x", person: "Ben", level: 1 }),
+    C.normalizeVote({ entry_id: "x", person: "Dave", level: 0 }),
+    C.normalizeVote({ entry_id: "y", person: "Ben", level: 1 }),
+  ];
+  const s = C.voteSummary(V, "x", "Larry");
+  assert.equal(s.count, 2);
+  assert.equal(s.doubles, 1);
+  assert.equal(s.weight, 3);
+  assert.equal(s.mine, 2);
+  assert.equal(C.voteNames(s.voters), "Ben · Larry²", "stable traveler order, ² marks double");
+  assert.equal(C.voteSummary(V, "z", "Ben").count, 0, "no activity yet → 0");
+  assert.equal(C.voteSummary(V, "x", "Dave").mine, 0, "level 0 row is no vote");
+});
+
+test("votes: one row per (item, person) — newest wins; record round-trip", () => {
+  const a = C.normalizeVote({ entry_id: "x", person: "Ben", level: 1, updated_at: "2026-12-01T10:00:00Z", Id: 1 });
+  const b = C.normalizeVote({ entry_id: "x", person: "Ben", level: 2, updated_at: "2026-12-02 09:00:00+00:00", Id: 2 });
+  const d = C.dedupeVotes([a, b]);
+  assert.equal(d.length, 1);
+  assert.equal(d[0].level, 2);
+  const rt = C.normalizeVote(C.voteToRecord(d[0]));
+  assert.equal(rt.id, C.voteId("x", "Ben"));
+  assert.equal(rt.level, 2);
+  assert.equal(C.normalizeVote({ entry_id: "x", person: "Ben", level: 9 }).level, 2, "clamped to double");
+});
+
+test("activity log: round-trip, diff, NocoDB timestamps, Pacific display", () => {
+  const x = C.normalizeLog({ action: "vote", actor: "Ben", entry_id: "x", entry_title: "T", level: 2, people: "Ben,Dave", shared: 1 });
+  const r = C.normalizeLog(C.logToRecord(x));
+  assert.deepEqual([r.action, r.actor, r.level, r.people, r.shared], ["vote", "Ben", 2, ["Ben", "Dave"], true]);
+  assert.equal(C.normalizeLog({ action: "bogus" }).action, "edit");
+  const e1 = C.normalizeEntry({ entry_id: "a", title: "A", notes: "x", people: "Ben" });
+  const e2 = C.normalizeEntry({ entry_id: "a", title: "A2", notes: "x", people: "Ben,Dave" });
+  assert.deepEqual(C.diffFields(e1, e2), ["title", "people"]);
+  assert.equal(C.ts("2026-12-02 09:02:05+00:00"), Date.parse("2026-12-02T09:02:05Z"));
+  assert.equal(C.fmtDateTime("2026-12-02T23:44:00Z"), "Dec 2, 3:44 PM");
+});
+
+test("planner log: contributions, visibility and per-person detail", () => {
+  const mk = (id, by, people, shared, extra) => C.normalizeEntry(Object.assign({ entry_id: id, title: id, category: "note", owner: by, created_by: by, people, shared, created_at: "2026-12-01T10:00:00Z" }, extra));
+  const E = [
+    mk("shared1", "Ben", "Ben,Dave,Larry", true),
+    mk("shared2", "Dave", "Dave,Ben", true, { updated_by: "Ben", updated_at: "2026-12-02T10:00:00Z" }),
+    mk("larrysolo", "Larry", "Larry", false),
+    mk("gone", "Ben", "Ben,Dave", true, { deleted: true }),
+  ];
+  const V = [
+    C.normalizeVote({ entry_id: "shared1", person: "Dave", level: 2, updated_at: "2026-12-02T11:00:00Z" }),
+    C.normalizeVote({ entry_id: "shared1", person: "Larry", level: 1, updated_at: "2026-12-02T12:00:00Z" }),
+    C.normalizeVote({ entry_id: "larrysolo", person: "Larry", level: 1, updated_at: "2026-12-02T12:00:00Z" }),
+    C.normalizeVote({ entry_id: "gone", person: "Dave", level: 1 }),
+  ];
+  const log = [C.normalizeLog({ action: "edit", actor: "Ben", entry_id: "shared2", entry_title: "shared2", detail: "title", created_at: "2026-12-02T10:00:00Z", people: "Dave,Ben", shared: true })];
+  const all = C.buildActivity({ person: C.ALL, entries: E, votes: V, log });
+  assert.equal(all.stats.Ben.added, 1, "deleted + private items not counted for All");
+  assert.equal(all.stats.Dave.added, 1);
+  assert.equal(all.stats.Larry.added, 0, "Larry's solo note is not visible to All");
+  assert.equal(all.stats.Ben.edited, 1, "logged edit is not double counted with the synthesized one");
+  assert.equal(all.stats.Dave.voted, 1);
+  assert.equal(all.stats.Dave.doubles, 1);
+  assert.equal(all.stats.Larry.voted, 1, "Larry's vote on his private item is hidden from All");
+  assert.ok(!all.events.some((ev) => ev.entry_id === "larrysolo"));
+  const larry = C.buildActivity({ person: "Larry", entries: E, votes: V, log });
+  assert.equal(larry.stats.Larry.added, 1);
+  assert.equal(larry.stats.Larry.voted, 2);
+  assert.ok(larry.events.some((ev) => ev.entry_id === "larrysolo"));
+  assert.ok(all.events[0].created_at >= all.events[all.events.length - 1].created_at, "newest first");
+  const d = C.personDetail(all, "Dave");
+  assert.deepEqual(d.created.map((e) => e.id), ["shared2"]);
+  assert.deepEqual(d.voted.map((v) => [v.entry.id, v.level]), [["shared1", 2]]);
+  assert.deepEqual(C.personDetail(all, "Ben").edited.map((x) => x.entry_id), ["shared2"]);
+});

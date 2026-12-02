@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Patagonia Guys Trip — Earth River Futaleufú + Buenos Aires CC</title>
   <meta name="description" content="One-sheet itinerary for the Feb 2027 Earth River Futaleufú trip + Buenos Aires." />
-  <link rel="stylesheet" href="styles.css?v=onesheet3" />
+  <link rel="stylesheet" href="styles.css?v=onesheet4" />
   <link href="https://api.mapbox.com/mapbox-gl-js/v3.6.0/mapbox-gl.css" rel="stylesheet" />
 </head>
 <body>
@@ -26,6 +26,7 @@
         <button type="button" class="vt" data-view="dates" role="tab" aria-selected="false">📅 By date</button>
       </div>
       <span id="store-status" class="store-status" title="Where entries are saved"></span>
+      <a href="#log" id="log-link" class="log-link" title="History of items added, edited and thumbs-upped">Planner log</a>
     </header>
 
     <nav class="tabs" id="tabs" role="tablist" aria-label="Filter"></nav>
@@ -96,7 +97,8 @@
     </form>
   </dialog>
 
-  <script src="config.js?v=onesheet3"></script>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <script src="config.js?v=onesheet4"></script>
   <script>
     (function () {
       var c = window.PATAGONIA_CONFIG || {};
@@ -120,7 +122,7 @@
       }
     })();
   </script>
-  <script src="core.js?v=onesheet3"></script>
-  <script src="app.js?v=onesheet3"></script>
+  <script src="core.js?v=onesheet4"></script>
+  <script src="app.js?v=onesheet4"></script>
 </body>
 </html>
