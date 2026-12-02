@@ -1,8 +1,8 @@
 {
   "title": "Patagonia Guys Trip — Earth River Futaleufú + Buenos Aires CC",
-  "generated": "2026-11-05",
+  "generated": "2026-12-01",
   "phases": {
-    "pre": "Getting there (HOME → Puerto Varas hotel)",
+    "pre": "Getting there (HOME → Puerto Varas hotel; Larry via Panama and a Santiago airport night)",
     "earth-river": "Earth River multi-lodge (Fri Feb 5 welcome → Fri Feb 12 farewell at Yelcho)",
     "post": "After Earth River (Fri Feb 12 Futaleufú → Esquel → Buenos Aires stay + call-center talent search through Thu Feb 18)",
     "home": "Home (EZE → Lima → LAX, Thu Feb 18 → Fri Feb 19)"
@@ -18,10 +18,68 @@
   ],
   "timezone_note": "Local times Chile/Argentina UTC-3 in February. Convert to America/Los_Angeles (PT): BA/Chile are PT+5 in Feb (PST).",
   "home_airport": "LAX — Los Angeles International (33.9416, -118.4085)",
-  "disclaimer": "Flights booked (Delta conf HG42F5 + AR 1817). Other items are planning estimates.",
+  "disclaimer": "Flights booked (Dave: Delta conf HG42F5 + AR 1817; Larry: Copa CM 402/395, LATAM LA 67, AR 1817, and the same Delta home flights). Other items are planning estimates.",
   "legs": [
     {
       "seq": 1,
+      "phase": "pre",
+      "date": "2027-02-02",
+      "day": "Tue",
+      "start_time": "11:12 (11:12 AM)",
+      "end_time": "20:39 (8:39 PM)",
+      "from_name": "Los Angeles International (LAX)",
+      "from_code": "LAX",
+      "from_lat": 33.9416,
+      "from_lng": -118.4085,
+      "to_name": "Panama City Tocumen (PTY)",
+      "to_code": "PTY",
+      "to_lat": 9.0714,
+      "to_lng": -79.3835,
+      "mode": "air",
+      "provider": "Copa CM 402",
+      "earth_river_included": "no",
+      "est_duration": "6h27m",
+      "distance_km": "~4845",
+      "booking_status": "Booked — Larry (conf not in email)",
+      "cost_est_usd": "paid",
+      "confidence": "booked",
+      "notes": "BOOKED by Larry. LAX 11:12 AM Tue Feb 2 → PTY 8:39 PM. Stops in Panama a day for business; departs Thu Feb 4 on CM 395. No Panama hotel details in the email.",
+      "source": "Larry email: Futaleufú Trip – Lawrence Maddox Flights & Hotel (Feb 2027)",
+      "people": [
+        "Larry"
+      ]
+    },
+    {
+      "seq": 2,
+      "phase": "pre",
+      "date": "2027-02-04",
+      "day": "Thu",
+      "start_time": "11:48 (11:48 AM)",
+      "end_time": "20:19 (8:19 PM)",
+      "from_name": "Panama City Tocumen (PTY)",
+      "from_code": "PTY",
+      "from_lat": 9.0714,
+      "from_lng": -79.3835,
+      "to_name": "Santiago Arturo Merino Benítez Airport",
+      "to_code": "SCL",
+      "to_lat": -33.393,
+      "to_lng": -70.7858,
+      "mode": "air",
+      "provider": "Copa CM 395",
+      "earth_river_included": "no",
+      "est_duration": "6h31m",
+      "distance_km": "~4809",
+      "booking_status": "Booked — Larry (conf not in email)",
+      "cost_est_usd": "paid",
+      "confidence": "booked",
+      "notes": "BOOKED by Larry. PTY 11:48 AM Thu Feb 4 → SCL 8:19 PM. Overnight at Hilton Garden Inn Santiago Airport, then the Fri morning SCL→PMC flight (LATAM LA 67 / same metal as DL6727).",
+      "source": "Larry email: Futaleufú Trip – Lawrence Maddox Flights & Hotel (Feb 2027)",
+      "people": [
+        "Larry"
+      ]
+    },
+    {
+      "seq": 3,
       "phase": "pre",
       "date": "2027-02-04",
       "day": "Thu",
@@ -51,7 +109,36 @@
       ]
     },
     {
-      "seq": 2,
+      "seq": 4,
+      "phase": "pre",
+      "date": "2027-02-04",
+      "day": "Thu",
+      "start_time": "evening (after 8:19 PM arrival)",
+      "end_time": "morning Fri Feb 5",
+      "from_name": "Hilton Garden Inn Santiago Airport",
+      "from_code": "HGI",
+      "from_lat": -33.42906,
+      "from_lng": -70.78483,
+      "to_name": "Hilton Garden Inn Santiago Airport",
+      "to_code": "HGI",
+      "to_lat": -33.42906,
+      "to_lng": -70.78483,
+      "mode": "stay",
+      "provider": "Hilton Garden Inn (Larry self-booked)",
+      "earth_river_included": "no",
+      "est_duration": "1 night",
+      "distance_km": "0",
+      "booking_status": "Booked — Larry (pay at hotel)",
+      "cost_est_usd": "133.88",
+      "confidence": "booked",
+      "notes": "Larry booked 1 King, check-in Thu Feb 4, check-out Fri Feb 5. $133.88, pay at hotel, free cancellation until Jan 21, 2027. He said it is a good hotel, 10 mins from the airport. No confirmation number in the email. Published address: Av. Américo Vespucio 1292, Pudahuel, Santiago.",
+      "source": "Larry email: Futaleufú Trip – Lawrence Maddox Flights & Hotel (Feb 2027)",
+      "people": [
+        "Larry"
+      ]
+    },
+    {
+      "seq": 5,
       "phase": "pre",
       "date": "2027-02-05",
       "day": "Fri",
@@ -66,22 +153,23 @@
       "to_lat": -41.4389,
       "to_lng": -73.094,
       "mode": "air",
-      "provider": "Delta DL6727 (LATAM-operated codeshare likely)",
+      "provider": "Delta DL6727 / LATAM LA 67 (same flight, LATAM-operated)",
       "earth_river_included": "no",
       "est_duration": "1h45m",
       "distance_km": "~910",
-      "booking_status": "Booked — Delta conf HG42F5",
+      "booking_status": "Booked — Delta conf HG42F5 (Dave/Brian); Larry as LA 67",
       "cost_est_usd": "paid",
       "confidence": "booked",
-      "notes": "BOOKED, confirmation HG42F5. Not included by Earth River — email flight details to info@earthriver.com. Lands 11:27 AM; taxi to Puerto Varas.",
-      "source": "User booking HG42F5",
+      "notes": "BOOKED. Dave/Brian: Delta DL6727 conf HG42F5. Larry booked the same flight as LATAM LA 67 (same 9:42–11:27 times; conf not in his email). Not included by Earth River — email flight details to info@earthriver.com. Lands 11:27 AM Friday; taxi to Puerto Varas.",
+      "source": "User booking HG42F5; Larry email (LATAM LA 67)",
       "people": [
         "Dave",
-        "Brian"
+        "Brian",
+        "Larry"
       ]
     },
     {
-      "seq": 3,
+      "seq": 6,
       "phase": "pre",
       "date": "2027-02-05",
       "day": "Fri",
@@ -107,11 +195,12 @@
       "source": "Earth River PDF Getting There",
       "people": [
         "Dave",
-        "Ben"
+        "Ben",
+        "Larry"
       ]
     },
     {
-      "seq": 4,
+      "seq": 7,
       "phase": "earth-river",
       "date": "2027-02-05",
       "day": "Fri",
@@ -138,11 +227,12 @@
       "people": [
         "EarthRiver",
         "Dave",
-        "Ben"
+        "Ben",
+        "Larry"
       ]
     },
     {
-      "seq": 5,
+      "seq": 8,
       "phase": "earth-river",
       "date": "2027-02-06",
       "day": "Sat",
@@ -169,11 +259,12 @@
       "people": [
         "EarthRiver",
         "Dave",
-        "Ben"
+        "Ben",
+        "Larry"
       ]
     },
     {
-      "seq": 6,
+      "seq": 9,
       "phase": "earth-river",
       "date": "2027-02-06",
       "day": "Sat",
@@ -200,11 +291,12 @@
       "people": [
         "EarthRiver",
         "Dave",
-        "Ben"
+        "Ben",
+        "Larry"
       ]
     },
     {
-      "seq": 7,
+      "seq": 10,
       "phase": "earth-river",
       "date": "2027-02-06",
       "day": "Sat",
@@ -231,11 +323,12 @@
       "people": [
         "EarthRiver",
         "Dave",
-        "Ben"
+        "Ben",
+        "Larry"
       ]
     },
     {
-      "seq": 8,
+      "seq": 11,
       "phase": "earth-river",
       "date": "2027-02-06",
       "day": "Sat",
@@ -262,11 +355,12 @@
       "people": [
         "EarthRiver",
         "Dave",
-        "Ben"
+        "Ben",
+        "Larry"
       ]
     },
     {
-      "seq": 9,
+      "seq": 12,
       "phase": "earth-river",
       "date": "2027-02-07",
       "day": "Sun",
@@ -293,11 +387,12 @@
       "people": [
         "EarthRiver",
         "Dave",
-        "Ben"
+        "Ben",
+        "Larry"
       ]
     },
     {
-      "seq": 10,
+      "seq": 13,
       "phase": "earth-river",
       "date": "2027-02-08",
       "day": "Mon",
@@ -324,11 +419,12 @@
       "people": [
         "EarthRiver",
         "Dave",
-        "Ben"
+        "Ben",
+        "Larry"
       ]
     },
     {
-      "seq": 11,
+      "seq": 14,
       "phase": "earth-river",
       "date": "2027-02-09",
       "day": "Tue",
@@ -355,11 +451,12 @@
       "people": [
         "EarthRiver",
         "Dave",
-        "Ben"
+        "Ben",
+        "Larry"
       ]
     },
     {
-      "seq": 12,
+      "seq": 15,
       "phase": "earth-river",
       "date": "2027-02-09",
       "day": "Tue",
@@ -386,11 +483,12 @@
       "people": [
         "EarthRiver",
         "Dave",
-        "Ben"
+        "Ben",
+        "Larry"
       ]
     },
     {
-      "seq": 13,
+      "seq": 16,
       "phase": "earth-river",
       "date": "2027-02-10",
       "day": "Wed",
@@ -417,11 +515,12 @@
       "people": [
         "EarthRiver",
         "Dave",
-        "Ben"
+        "Ben",
+        "Larry"
       ]
     },
     {
-      "seq": 14,
+      "seq": 17,
       "phase": "earth-river",
       "date": "2027-02-11",
       "day": "Thu",
@@ -448,11 +547,12 @@
       "people": [
         "EarthRiver",
         "Dave",
-        "Ben"
+        "Ben",
+        "Larry"
       ]
     },
     {
-      "seq": 15,
+      "seq": 18,
       "phase": "earth-river",
       "date": "2027-02-12",
       "day": "Fri",
@@ -479,11 +579,12 @@
       "people": [
         "EarthRiver",
         "Dave",
-        "Ben"
+        "Ben",
+        "Larry"
       ]
     },
     {
-      "seq": 16,
+      "seq": 19,
       "phase": "earth-river",
       "date": "2027-02-12",
       "day": "Fri",
@@ -510,11 +611,12 @@
       "people": [
         "EarthRiver",
         "Dave",
-        "Ben"
+        "Ben",
+        "Larry"
       ]
     },
     {
-      "seq": 17,
+      "seq": 20,
       "phase": "post",
       "date": "2027-02-12",
       "day": "Fri",
@@ -541,11 +643,12 @@
       "people": [
         "EarthRiver",
         "Dave",
-        "Ben"
+        "Ben",
+        "Larry"
       ]
     },
     {
-      "seq": 18,
+      "seq": 21,
       "phase": "post",
       "date": "2027-02-12",
       "day": "Fri",
@@ -572,11 +675,12 @@
       "people": [
         "EarthRiver",
         "Dave",
-        "Ben"
+        "Ben",
+        "Larry"
       ]
     },
     {
-      "seq": 19,
+      "seq": 22,
       "phase": "post",
       "date": "2027-02-13",
       "day": "Sat",
@@ -603,11 +707,12 @@
       "people": [
         "EarthRiver",
         "Dave",
-        "Ben"
+        "Ben",
+        "Larry"
       ]
     },
     {
-      "seq": 20,
+      "seq": 23,
       "phase": "post",
       "date": "2027-02-13",
       "day": "Sat",
@@ -638,7 +743,7 @@
       ]
     },
     {
-      "seq": 21,
+      "seq": 24,
       "phase": "post",
       "date": "2027-02-13",
       "day": "Sat",
@@ -669,7 +774,7 @@
       ]
     },
     {
-      "seq": 22,
+      "seq": 25,
       "phase": "post",
       "date": "2027-02-13",
       "day": "Sat",
@@ -691,8 +796,8 @@
       "booking_status": "Booked / confirmed",
       "cost_est_usd": "paid",
       "confidence": "booked",
-      "notes": "CONFIRMED AR 1817 EQS 1:55 PM → AEP 4:10 PM. Same flight as Ben.",
-      "source": "User booking",
+      "notes": "CONFIRMED AR 1817 EQS 1:55 PM → AEP 4:10 PM. Dave, Ben, and Larry (Larry confirmed the same flight in his email).",
+      "source": "User booking; Larry email",
       "people": [
         "Dave",
         "Ben",
@@ -700,7 +805,7 @@
       ]
     },
     {
-      "seq": 23,
+      "seq": 26,
       "phase": "post",
       "date": "2027-02-13",
       "day": "Sat",
@@ -731,7 +836,7 @@
       ]
     },
     {
-      "seq": 24,
+      "seq": 27,
       "phase": "post",
       "date": "2027-02-13",
       "day": "Sat",
@@ -762,7 +867,7 @@
       ]
     },
     {
-      "seq": 25,
+      "seq": 28,
       "phase": "post",
       "date": "2027-02-14",
       "day": "Sun",
@@ -793,7 +898,7 @@
       ]
     },
     {
-      "seq": 26,
+      "seq": 29,
       "phase": "post",
       "date": "2027-02-15",
       "day": "Mon",
@@ -824,7 +929,7 @@
       ]
     },
     {
-      "seq": 27,
+      "seq": 30,
       "phase": "post",
       "date": "2027-02-15",
       "day": "Mon",
@@ -855,7 +960,7 @@
       ]
     },
     {
-      "seq": 28,
+      "seq": 31,
       "phase": "post",
       "date": "2027-02-15",
       "day": "Mon",
@@ -886,7 +991,7 @@
       ]
     },
     {
-      "seq": 29,
+      "seq": 32,
       "phase": "post",
       "date": "2027-02-16",
       "day": "Tue",
@@ -917,7 +1022,7 @@
       ]
     },
     {
-      "seq": 30,
+      "seq": 33,
       "phase": "post",
       "date": "2027-02-17",
       "day": "Wed",
@@ -948,7 +1053,7 @@
       ]
     },
     {
-      "seq": 31,
+      "seq": 34,
       "phase": "home",
       "date": "2027-02-18",
       "day": "Thu",
@@ -970,14 +1075,15 @@
       "booking_status": "to book",
       "cost_est_usd": "30–40",
       "confidence": "estimated",
-      "notes": "Late checkout Thu; be at EZE ~3h before 8:05 PM international departure.",
+      "notes": "Late checkout Thu; be at EZE ~3h before 8:05 PM international departure. Larry is on the same EZE evening flights.",
       "source": "route est",
       "people": [
-        "Dave"
+        "Dave",
+        "Larry"
       ]
     },
     {
-      "seq": 32,
+      "seq": 35,
       "phase": "home",
       "date": "2027-02-18",
       "day": "Thu",
@@ -992,21 +1098,22 @@
       "to_lat": -12.0219,
       "to_lng": -77.1143,
       "mode": "air",
-      "provider": "Delta DL6377 (LATAM-operated codeshare likely)",
+      "provider": "Delta DL6377 (operated by LATAM)",
       "earth_river_included": "no",
       "est_duration": "4h50m",
       "distance_km": "~3150",
       "booking_status": "Booked — Delta conf HG42F5",
       "cost_est_usd": "paid",
       "confidence": "booked",
-      "notes": "BOOKED, confirmation HG42F5. ~1h55m connection in LIM.",
-      "source": "User booking HG42F5",
+      "notes": "BOOKED. Dave confirmation HG42F5. Larry is on the same flight (conf not in his email). ~1h55m connection in LIM.",
+      "source": "User booking HG42F5; Larry email",
       "people": [
-        "Dave"
+        "Dave",
+        "Larry"
       ]
     },
     {
-      "seq": 33,
+      "seq": 36,
       "phase": "home",
       "date": "2027-02-19",
       "day": "Fri",
@@ -1021,17 +1128,18 @@
       "to_lat": 33.9416,
       "to_lng": -118.4085,
       "mode": "air",
-      "provider": "Delta DL6064 (LATAM-operated codeshare likely)",
+      "provider": "Delta DL6064 (operated by LATAM)",
       "earth_river_included": "no",
       "est_duration": "8h55m",
       "distance_km": "~6700",
       "booking_status": "Booked — Delta conf HG42F5",
       "cost_est_usd": "paid",
       "confidence": "booked",
-      "notes": "BOOKED, confirmation HG42F5. Overnight; lands LAX 6:45 AM PT Fri Feb 19.",
-      "source": "User booking HG42F5",
+      "notes": "BOOKED. Dave confirmation HG42F5. Larry is on the same flight (conf not in his email). Overnight; lands LAX 6:45 AM PT Fri Feb 19.",
+      "source": "User booking HG42F5; Larry email",
       "people": [
-        "Dave"
+        "Dave",
+        "Larry"
       ]
     }
   ],

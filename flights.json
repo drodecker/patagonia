@@ -2,6 +2,42 @@
   "title": "Flights",
   "rows": [
     {
+      "id": "L1",
+      "route": "LAX→PTY",
+      "date": "Tue Feb 2, 2027",
+      "time": "11:12 AM → 8:39 PM (6h27m)",
+      "carrier": "Copa CM 402",
+      "est_fare": "Paid",
+      "notes": "Larry only. Overnight plus a business day in Panama; no hotel details in the email.",
+      "status": "Booked – Larry",
+      "legs": [
+        1
+      ],
+      "included": false,
+      "booked": true,
+      "people": [
+        "Larry"
+      ]
+    },
+    {
+      "id": "L2",
+      "route": "PTY→SCL",
+      "date": "Thu Feb 4, 2027",
+      "time": "11:48 AM → 8:19 PM (6h31m)",
+      "carrier": "Copa CM 395",
+      "est_fare": "Paid",
+      "notes": "Larry only. Lands SCL 8:19 PM; night at Hilton Garden Inn Santiago Airport.",
+      "status": "Booked – Larry",
+      "legs": [
+        2
+      ],
+      "included": false,
+      "booked": true,
+      "people": [
+        "Larry"
+      ]
+    },
+    {
       "id": "1a",
       "route": "LAX→SCL",
       "date": "Thu Feb 4, 2027",
@@ -11,7 +47,7 @@
       "notes": "Confirmation HG42F5.",
       "status": "Booked – HG42F5",
       "legs": [
-        1
+        3
       ],
       "included": false,
       "booked": true,
@@ -25,18 +61,19 @@
       "route": "SCL→PMC",
       "date": "Fri Feb 5, 2027",
       "time": "9:42 AM → 11:27 AM (1h45m)",
-      "carrier": "Delta DL6727",
+      "carrier": "Delta DL6727 / LATAM LA 67 (same flight)",
       "est_fare": "Paid",
-      "notes": "Confirmation HG42F5. Email details to info@earthriver.com.",
-      "status": "Booked – HG42F5",
+      "notes": "Dave/Brian: conf HG42F5. Larry booked this as LATAM LA 67 (same 9:42–11:27 times). Email details to info@earthriver.com.",
+      "status": "Booked – HG42F5 / LA 67",
       "legs": [
-        2
+        5
       ],
       "included": false,
       "booked": true,
       "people": [
         "Dave",
-        "Brian"
+        "Brian",
+        "Larry"
       ]
     },
     {
@@ -49,14 +86,15 @@
       "notes": "Already covered by Earth River — nothing to book.",
       "status": "EarthRiver",
       "legs": [
-        6
+        9
       ],
       "included": true,
       "booked": false,
       "people": [
         "EarthRiver",
         "Dave",
-        "Ben"
+        "Ben",
+        "Larry"
       ]
     },
     {
@@ -66,10 +104,10 @@
       "time": "1:55 PM → 4:10 PM (2h15m)",
       "carrier": "Aerolíneas Argentinas AR 1817 (737-800)",
       "est_fare": "Paid",
-      "notes": "Same flight as Ben.",
+      "notes": "Same flight as Ben and Larry (Larry confirmed in his email).",
       "status": "Booked – confirmed",
       "legs": [
-        22
+        25
       ],
       "included": false,
       "booked": true,
@@ -86,15 +124,16 @@
       "time": "8:05 PM → 10:55 PM (4h50m)",
       "carrier": "Delta DL6377",
       "est_fare": "Paid",
-      "notes": "Confirmation HG42F5.",
+      "notes": "Confirmation HG42F5. Larry is on the same flight (conf not in his email).",
       "status": "Booked – HG42F5",
       "legs": [
-        32
+        35
       ],
       "included": false,
       "booked": true,
       "people": [
-        "Dave"
+        "Dave",
+        "Larry"
       ]
     },
     {
@@ -104,20 +143,21 @@
       "time": "12:50 AM → 6:45 AM (8h55m)",
       "carrier": "Delta DL6064",
       "est_fare": "Paid",
-      "notes": "Confirmation HG42F5.",
+      "notes": "Confirmation HG42F5. Larry is on the same flight (conf not in his email).",
       "status": "Booked – HG42F5",
       "legs": [
-        33
+        36
       ],
       "included": false,
       "booked": true,
       "people": [
-        "Dave"
+        "Dave",
+        "Larry"
       ]
     }
   ],
   "footnotes": [
-    "All flights booked. Delta flights are on confirmation HG42F5 (likely LATAM-operated codeshares — check in via Delta/LATAM).",
+    "Dave's Delta flights are on confirmation HG42F5 (LATAM-operated codeshares — check in via Delta/LATAM). Larry booked separately: Copa CM 402/395, the SCL→PMC flight as LATAM LA 67 (same metal as DL6727), AR 1817, and the same Delta home flights (his conf not in the email).",
     "PMC→Chaitén charter is included by Earth River; return charter not needed (Argentina exit)."
   ]
 }

@@ -1,7 +1,9 @@
 #,route,date,time,carrier,est_fare,booking_notes,status,related_legs
-1a,LAX→SCL,"Thu Feb 4, 2027",1:55 PM → 5:35 AM Fri (10h40m),Delta DL6012,Paid,Confirmation HG42F5.,Booked – HG42F5,1
-1b,SCL→PMC,"Fri Feb 5, 2027",9:42 AM → 11:27 AM (1h45m),Delta DL6727,Paid,Confirmation HG42F5. Email details to info@earthriver.com.,Booked – HG42F5,2
-ER,PMC→WCH (Chaitén),"Sat Feb 6, 2027",Morning (ER-arranged; be at PMC by 10:30 AM),Earth River charter,EarthRiver,Already covered by Earth River — nothing to book.,EarthRiver,6
-2,EQS→AEP,"Sat Feb 13, 2027",1:55 PM → 4:10 PM (2h15m),Aerolíneas Argentinas AR 1817 (737-800),Paid,Same flight as Ben.,Booked – confirmed,22
-3,EZE→LIM,"Thu Feb 18, 2027",8:05 PM → 10:55 PM (4h50m),Delta DL6377,Paid,Confirmation HG42F5.,Booked – HG42F5,32
-4,LIM→LAX,"Fri Feb 19, 2027",12:50 AM → 6:45 AM (8h55m),Delta DL6064,Paid,Confirmation HG42F5.,Booked – HG42F5,33
+L1,LAX→PTY,"Tue Feb 2, 2027",11:12 AM → 8:39 PM (6h27m),Copa CM 402,Paid,Larry only. Overnight plus a business day in Panama; no hotel details in the email.,Booked – Larry,1
+L2,PTY→SCL,"Thu Feb 4, 2027",11:48 AM → 8:19 PM (6h31m),Copa CM 395,Paid,Larry only. Lands SCL 8:19 PM; night at Hilton Garden Inn Santiago Airport.,Booked – Larry,2
+1a,LAX→SCL,"Thu Feb 4, 2027",1:55 PM → 5:35 AM Fri (10h40m),Delta DL6012,Paid,Confirmation HG42F5.,Booked – HG42F5,3
+1b,SCL→PMC,"Fri Feb 5, 2027",9:42 AM → 11:27 AM (1h45m),Delta DL6727 / LATAM LA 67 (same flight),Paid,Dave/Brian: conf HG42F5. Larry booked this as LATAM LA 67 (same 9:42–11:27 times). Email details to info@earthriver.com.,Booked – HG42F5 / LA 67,5
+ER,PMC→WCH (Chaitén),"Sat Feb 6, 2027",Morning (ER-arranged; be at PMC by 10:30 AM),Earth River charter,EarthRiver,Already covered by Earth River — nothing to book.,EarthRiver,9
+2,EQS→AEP,"Sat Feb 13, 2027",1:55 PM → 4:10 PM (2h15m),Aerolíneas Argentinas AR 1817 (737-800),Paid,Same flight as Ben and Larry (Larry confirmed in his email).,Booked – confirmed,25
+3,EZE→LIM,"Thu Feb 18, 2027",8:05 PM → 10:55 PM (4h50m),Delta DL6377,Paid,Confirmation HG42F5. Larry is on the same flight (conf not in his email).,Booked – HG42F5,35
+4,LIM→LAX,"Fri Feb 19, 2027",12:50 AM → 6:45 AM (8h55m),Delta DL6064,Paid,Confirmation HG42F5. Larry is on the same flight (conf not in his email).,Booked – HG42F5,36
