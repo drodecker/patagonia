@@ -227,9 +227,13 @@
       notes: t(r.notes),
       url: t(r.url),
       leg_seq: r.leg_seq === "" || r.leg_seq == null ? null : +r.leg_seq,
+      proposed: toBool(r.proposed) || String(r.status || "").toLowerCase() === "proposed",
+      source: t(r.source),
+      conflict: toBool(r.conflict),
       created_at: t(r.created_at),
       updated_at: t(r.updated_at),
       local: !!r.local,
+      seeded: !!r.seeded,
     };
   }
   /** Shape sent to NocoDB (column names = table `entries`). */
@@ -239,6 +243,7 @@
       date: e.date || null, start_time: e.start_time || "", end_time: e.end_time || "", category: e.category,
       title: e.title, place: e.place, city: e.city, notes: e.notes, url: e.url || null,
       leg_seq: e.leg_seq == null || Number.isNaN(e.leg_seq) ? null : e.leg_seq,
+      proposed: !!e.proposed, source: e.source || "", conflict: !!e.conflict,
       created_at: e.created_at || null, updated_at: e.updated_at || null,
     };
     if (e.nc_id != null) rec.Id = e.nc_id;

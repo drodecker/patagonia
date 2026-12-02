@@ -75,7 +75,7 @@ test("location at a time follows the itinerary", () => {
 test("entry record round-trip matches NocoDB columns", () => {
   const e = C.normalizeEntry({ owner: "Dave", people: ["Dave", "Larry"], shared: true, date: "2027-02-16", start_time: "20:30", category: "meal", title: "x", city: "Buenos Aires, Argentina" });
   const r = C.toRecord(e);
-  assert.deepEqual(Object.keys(r).sort(), ["category", "city", "created_at", "date", "end_time", "entry_id", "leg_seq", "notes", "owner", "people", "place", "shared", "start_time", "title", "updated_at", "url"].sort());
+  assert.deepEqual(Object.keys(r).sort(), ["category", "city", "conflict", "created_at", "date", "end_time", "entry_id", "leg_seq", "notes", "owner", "people", "place", "proposed", "shared", "source", "start_time", "title", "updated_at", "url"].sort());
   const back = C.normalizeEntry(Object.assign({ Id: 7 }, r, { shared: 1 }));
   assert.equal(back.nc_id, 7); assert.deepEqual(back.people, ["Dave", "Larry"]); assert.equal(back.shared, true); assert.equal(back.start_time, "20:30");
 });
@@ -83,4 +83,54 @@ test("entry record round-trip matches NocoDB columns", () => {
 test("Google links", () => {
   assert.equal(C.mapsUrl("restaurants", "Puerto Varas, Chile"), "https://www.google.com/maps/search/?api=1&query=restaurants%20near%20Puerto%20Varas%2C%20Chile");
   assert.ok(C.searchUrl("things to do", "Esquel, Argentina").startsWith("https://www.google.com/search?q=things%20to%20do%20Esquel"));
+});
+
+const proposals = require("../proposals.json");
+const propEntries = proposals.entries.map((e) => C.normalizeEntry(Object.assign({}, e, { proposed: true, seeded: true })));
+
+test("Ben's BA proposals: shared with Ben, Dave, Larry — visible to All/Dave/Ben/Larry, hidden from Brian", () => {
+  assert.ok(propEntries.length >= 20);
+  propEntries.forEach((e) => {
+    assert.equal(e.owner, "Ben");
+    assert.deepEqual(e.people.slice().sort(), ["Ben", "Dave", "Larry"]);
+    assert.equal(e.shared, true);
+    assert.equal(e.proposed, true);
+    assert.equal(e.source, "Ben");
+  });
+  const ids = (p) => C.visibleEntries(propEntries, p).map((e) => e.id).sort();
+  const all = ids(C.ALL);
+  assert.equal(all.length, propEntries.length);
+  assert.deepEqual(ids("Dave"), all);
+  assert.deepEqual(ids("Ben"), all);
+  assert.deepEqual(ids("Larry"), all);
+  assert.deepEqual(ids("Brian"), []);
+  assert.ok(all.includes("prop-stay-trianon"));
+  assert.ok(all.includes("prop-meal-steak-don-julio"));
+  assert.ok(all.includes("prop-act-colonia"));
+  assert.ok(all.includes("prop-note-open-decisions"));
+});
+
+test("Feb 16–17 proposals are flagged as conflicting with the call-center search; those itinerary days stay", () => {
+  const flagged = propEntries.filter((e) => e.conflict);
+  assert.deepEqual(flagged.map((e) => e.id).sort(), ["prop-act-colonia", "prop-act-estancia-or-tigre"]);
+  assert.equal(flagged.find((e) => e.id === "prop-act-colonia").date, "2027-02-16");
+  assert.equal(flagged.find((e) => e.id === "prop-act-estancia-or-tigre").date, "2027-02-17");
+  const cc = legs.filter((l) => /call-center talent search/i.test(l.notes || ""));
+  assert.ok(cc.some((l) => l.date === "2027-02-16"));
+  assert.ok(cc.some((l) => l.date === "2027-02-17"));
+  // both sides remain visible together for Dave
+  const daveLegs = C.visibleLegs(legs, "Dave");
+  const daveEnts = C.visibleEntries(propEntries, "Dave");
+  const items16 = C.dayItems("2027-02-16", daveLegs, daveEnts);
+  assert.ok(items16.some((x) => x.kind === "leg" && /call-center/i.test(x.leg.notes || "")));
+  assert.ok(items16.some((x) => x.kind === "entry" && x.entry.id === "prop-act-colonia" && x.entry.conflict));
+});
+
+test("proposal record includes proposed/source/conflict columns", () => {
+  const e = C.normalizeEntry({ entry_id: "prop-x", owner: "Ben", people: "Ben,Dave,Larry", shared: true, proposed: true, source: "Ben", conflict: true, category: "activity", title: "x", date: "2027-02-16" });
+  const r = C.toRecord(e);
+  assert.equal(r.proposed, true);
+  assert.equal(r.source, "Ben");
+  assert.equal(r.conflict, true);
+  assert.ok(Object.keys(r).includes("proposed"));
 });

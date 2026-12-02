@@ -41,6 +41,10 @@ covering that time (`from_city` / `to_city` in `itinerary.json`).
 - `flights.json` / `flights.csv` — flights table.
 - User-added entries — NocoDB table `entries` via the same-origin proxy `/api/entries`, or device-only `localStorage`
   when NocoDB isn't configured (visible **Not connected** note). Schema: `docs/NOCODB_SETUP.md`.
+- `proposals.json` — Ben's proposed Buenos Aires plan (Feb 13–18, shared with Ben, Dave, Larry). Rendered as
+  **Proposed · from Ben** items (unconfirmed; estimates only). Feb 16–17 proposals are flagged
+  **conflicts with call-center search**; the itinerary call-center block is kept. Shown in Stays, Dining,
+  Activities, Notes, and on the matching days.
 
 ## Env vars (docker-compose / `.env`, see `.env.example`)
 

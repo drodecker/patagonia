@@ -3,7 +3,7 @@
 
 Env (required): NOCODB_URL, NOCODB_API_TOKEN, NOCODB_BASE_ID
 Usage:
-  python3 scripts/nocodb_setup.py            # create tables if missing, seed legs + flights, print env lines
+  python3 scripts/nocodb_setup.py            # create tables if missing, seed legs + flights, upsert proposals.json into entries, print env lines
   python3 scripts/nocodb_setup.py --no-seed  # only create tables
   python3 scripts/nocodb_setup.py --check    # read-only: verify tables/columns and the records API
 Stdlib only. Spec: docs/NOCODB_SETUP.md
@@ -26,7 +26,9 @@ TABLES = {
     "entries": [
         ("entry_id", T), ("owner", T), ("people", T), ("shared", B),
         ("date", D), ("start_time", T), ("end_time", T), ("category", sel("meal", "stay", "activity", "flight", "note")),
-        ("title", T), ("place", T), ("city", T), ("notes", L), ("url", U), ("leg_seq", N), ("created_at", DT), ("updated_at", DT),
+        ("title", T), ("place", T), ("city", T), ("notes", L), ("url", U), ("leg_seq", N),
+        ("proposed", B), ("source", T), ("conflict", B),
+        ("created_at", DT), ("updated_at", DT),
     ],
     "legs": [
         ("seq", N), ("phase", sel("pre", "earth-river", "post", "home")), ("date", D), ("day", T), ("start_time", T), ("end_time", T),
@@ -111,7 +113,59 @@ def seed(have):
                 "included": bool(f.get("included")), "booked": bool(f.get("booked"))} for f in fl["rows"]]
     replace_rows(have["legs"]["id"], legs); print(f"seeded legs: {len(legs)}")
     replace_rows(have["flights"]["id"], flights); print(f"seeded flights: {len(flights)}")
-    # entries is user data: never wiped or seeded.
+    upsert_proposals(have["entries"]["id"])
+
+def proposal_record(e):
+    return {
+        "entry_id": e.get("id") or e.get("entry_id"),
+        "owner": e.get("owner") or "Ben",
+        "people": ",".join(e.get("people") or ["Ben", "Dave", "Larry"]),
+        "shared": bool(e.get("shared", True)),
+        "date": e.get("date") or None,
+        "start_time": e.get("start_time") or "",
+        "end_time": e.get("end_time") or "",
+        "category": e.get("category") or "note",
+        "title": e.get("title") or "",
+        "place": e.get("place") or "",
+        "city": e.get("city") or "",
+        "notes": e.get("notes") or "",
+        "url": e.get("url") or None,
+        "leg_seq": e.get("leg_seq"),
+        "proposed": True,
+        "source": e.get("source") or "Ben",
+        "conflict": bool(e.get("conflict")),
+    }
+
+def upsert_proposals(tid):
+    """Insert or update repo seed proposals by entry_id. Never deletes user-added entries or missing proposals."""
+    path = ROOT / "proposals.json"
+    if not path.exists():
+        print("proposals.json missing — skip entries seed"); return
+    props = json.loads(path.read_text(encoding="utf-8")).get("entries") or []
+    existing, off = {}, 0
+    while True:
+        j = api("GET", f"/api/v2/tables/{tid}/records?fields=Id,entry_id&limit=1000&offset={off}")
+        lst = j.get("list") or []
+        for r in lst:
+            if r.get("entry_id"):
+                existing[r["entry_id"]] = r["Id"]
+        if not lst or j.get("pageInfo", {}).get("isLastPage", True):
+            break
+        off += len(lst)
+    to_post, to_patch = [], []
+    for e in props:
+        rec = proposal_record(e)
+        eid = rec["entry_id"]
+        if eid in existing:
+            rec["Id"] = existing[eid]
+            to_patch.append(rec)
+        else:
+            to_post.append(rec)
+    for i in range(0, len(to_post), 100):
+        api("POST", f"/api/v2/tables/{tid}/records", to_post[i:i + 100])
+    for i in range(0, len(to_patch), 100):
+        api("PATCH", f"/api/v2/tables/{tid}/records", to_patch[i:i + 100])
+    print(f"seeded proposals into entries: {len(to_post)} inserted, {len(to_patch)} updated (user entries left untouched)")
 
 def check(have):
     ok = True

@@ -171,6 +171,11 @@ small { color: var(--muted); }
 .esub { color: var(--muted); font-size: .76rem; display: flex; flex-wrap: wrap; gap: 3px; align-items: center; }
 .enotes { font-size: .8rem; margin-top: 4px; color: #c9d4e3; white-space: pre-wrap; }
 .eact { display: flex; gap: 4px; }
+.entry.proposed { border-style: dashed; border-width: 2px; background: rgba(240,160,61,.06); }
+.entry.proposed.conflict { border-color: #e67e22; }
+.badge.proposed { background: rgba(240,160,61,.22); color: #f0c36d; border: 1px dashed rgba(240,160,61,.7); }
+.badge.conflict { background: rgba(230,126,34,.22); color: #ffb074; border: 1px solid rgba(230,126,34,.55); }
+.banner.conflict { background: rgba(230,126,34,.12); border-color: rgba(230,126,34,.45); margin: 0 0 10px; }
 
 /* flights table */
 .tbl-wrap { overflow-x: auto; }

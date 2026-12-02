@@ -106,13 +106,32 @@
     },
     local() { return readJSON(LS.local, []).map((x) => C.normalizeEntry(Object.assign({}, x, { local: true }))); },
     saveLocal(list) { writeJSON(LS.local, list.map((e) => Object.assign({}, e, { local: true }))); },
+    async loadProposals() {
+      try {
+        const r = await fetch("proposals.json", { cache: "no-store" });
+        if (!r.ok) return [];
+        const data = await r.json();
+        return (data.entries || []).map((x) => C.normalizeEntry(Object.assign({}, x, { proposed: true, seeded: true })));
+      } catch (e) { console.warn("proposals.json not loaded", e); return []; }
+    },
     async load() {
       let remote = [];
       if (state.store.mode === "nocodb") {
         try { remote = await Store.fetchRemote(); } catch (e) { state.store = { mode: "local", note: "NocoDB not reachable — entries save on this device only" }; }
       }
-      const ids = new Set(remote.map((e) => e.id));
-      state.entries = remote.concat(Store.local().filter((e) => !ids.has(e.id)));
+      const proposals = await Store.loadProposals();
+      const byId = new Map();
+      proposals.forEach((e) => byId.set(e.id, e));
+      remote.forEach((e) => {
+        const seed = byId.get(e.id);
+        byId.set(e.id, seed ? Object.assign({}, seed, e, { proposed: e.proposed || seed.proposed, source: e.source || seed.source, conflict: e.conflict || seed.conflict, seeded: true }) : e);
+      });
+      Store.local().forEach((e) => {
+        if (byId.has(e.id) && !e.local) return;
+        const seed = byId.get(e.id);
+        byId.set(e.id, seed ? Object.assign({}, seed, e, { proposed: e.proposed || seed.proposed, source: e.source || seed.source, conflict: e.conflict || seed.conflict, seeded: true }) : e);
+      });
+      state.entries = Array.from(byId.values());
     },
     async upsert(e) {
       const now = new Date().toISOString();
@@ -281,14 +300,18 @@
     const mine = canEdit() && e.owner === state.person;
     const q = e.place ? e.place : C.SEARCH_TERMS[e.category] || e.title;
     const time = e.start_time ? fmtTime(e.start_time) + (e.end_time ? "–" + fmtTime(e.end_time) : "") : "";
-    return `<div class="entry c-${esc(e.category)}" data-entry="${esc(e.id)}">
+    const cls = ["entry", "c-" + e.category, e.proposed ? "proposed" : "", e.conflict ? "conflict" : ""].filter(Boolean).join(" ");
+    const proposedBadge = e.proposed ? `<span class="badge proposed" title="Unconfirmed proposal">Proposed · from ${esc(e.source || "Ben")}</span>` : "";
+    const conflictBadge = e.conflict ? `<span class="badge conflict" title="The itinerary blocks Feb 16–17 for Dave's call-center talent search">conflicts with call-center search</span>` : "";
+    return `<div class="${cls}" data-entry="${esc(e.id)}">
       <span class="eic">${CAT[e.category].icon}</span>
       <div class="emain">
-        <div class="etitle">${esc(e.title || CAT[e.category].label)}${e.place ? ` <span class="eplace">· ${esc(e.place)}</span>` : ""}</div>
-        <div class="esub">${opts.noDate ? "" : esc(fmtDay(e.date)) + (time ? " · " : "")}${esc(time)}${e.city ? " · " + esc(C.cityShort(e.city)) : ""}
+        <div class="etitle">${esc(e.title || CAT[e.category].label)}${e.place && !String(e.title || "").includes(e.place) ? ` <span class="eplace">· ${esc(e.place)}</span>` : ""}</div>
+        <div class="esub">${opts.noDate ? "" : (e.date ? esc(fmtDay(e.date)) + (time ? " · " : "") : "")}${esc(time)}${e.city ? (time || (!opts.noDate && e.date) ? " · " : "") + esc(C.cityShort(e.city)) : ""}
+          ${proposedBadge}${conflictBadge}
           ${state.person === ALL ? chips(e.people) : chips(others)}
           ${e.shared ? "" : '<span class="badge priv">private</span>'}${e.local ? '<span class="badge local" title="Saved on this device only">device</span>' : ""}
-          ${state.person !== ALL && e.owner && e.owner !== state.person ? `<span class="by">by ${esc(e.owner)}</span>` : ""}</div>
+          ${state.person !== ALL && e.owner && e.owner !== state.person && !e.proposed ? `<span class="by">by ${esc(e.owner)}</span>` : ""}</div>
         ${e.notes ? `<div class="enotes">${esc(e.notes)}</div>` : ""}
       </div>
       <div class="eact">
@@ -325,14 +348,18 @@
     const cats = [["stays", "stay"], ["dining", "meal"], ["activities", "activity"], ["notes", "note"]];
     cats.forEach(([tab, cat]) => {
       if (!show(tab)) return;
-      const ce = ents.filter((e) => e.category === cat).sort((a, b) => (a.date + a.start_time < b.date + b.start_time ? -1 : 1));
+      const byWhen = (a, b) => ((a.date || "9") + (a.start_time || "")).localeCompare((b.date || "9") + (b.start_time || ""));
+      const ce = ents.filter((e) => e.category === cat).sort(byWhen);
+      const proposed = ce.filter((e) => e.proposed);
+      const added = ce.filter((e) => !e.proposed);
       let body = "";
+      if (proposed.length) body += `<h4>Proposed · from Ben</h4>${proposed.map((e) => entryCard(e)).join("")}`;
       if (cat === "stay") {
         const sl = legs.filter((l) => l.mode === "stay");
         body += sl.length ? `<h4>From the itinerary</h4>${sl.map((l) => legCard(l)).join("")}` : "";
-        body += ce.length ? `<h4>Added</h4>` : "";
       }
-      body += ce.map((e) => entryCard(e)).join("") || (cat === "stay" ? "" : `<p class="muted">Nothing added yet.</p>`);
+      if (added.length) body += `<h4>${proposed.length || cat === "stay" ? "Added" : ""}</h4>${added.map((e) => entryCard(e)).join("")}`;
+      if (!ce.length && cat !== "stay") body += `<p class="muted">Nothing added yet.</p>`;
       if (cat !== "note") body += `<div class="find-block"><span class="muted">Search on Google Maps:</span> ${cityLinks(cat)}</div>`;
       body += `<div class="sec-add">${canEdit() ? addButtons(defaultDay(), "", [cat]) : claimHint()}</div>`;
       const label = TABS.find((t) => t[0] === tab)[1];
@@ -429,12 +456,18 @@
           <span class="hfind">${city ? ["meal", "stay", "activity"].map((c) => `<a target="_blank" rel="noopener" href="${esc(C.mapsUrl(C.SEARCH_TERMS[c], city))}" title="Google Maps: ${C.SEARCH_TERMS[c]} near ${esc(city)}">🔍${CAT[c].icon}</a>`).join("") : ""}</span></div>
       </div>`;
     }
+    const hasCc = (legs || []).some((l) => l.date === date && /call-center talent search/i.test(l.notes || ""));
+    const hasConflict = (ents || []).some((e) => e.date === date && e.conflict);
+    const conflictBanner = (hasCc || hasConflict)
+      ? `<div class="banner conflict">${hasCc ? "This day is blocked on the itinerary for Dave's <b>call-center talent search</b>." : ""} ${hasConflict ? "Ben's proposals for this day are flagged <b>conflicts with call-center search</b> — both are kept so the group can decide." : ""}</div>`
+      : "";
     return `<div class="day">
       <div class="day-head">
         <button type="button" class="btn sm" data-day="${prev || ""}" ${prev ? "" : "disabled"} aria-label="Previous day">‹</button>
         <div class="dh-main"><h2>${esc(fmtDay(date, true))}</h2><div class="dh-route">${cities.map(esc).join(" → ")}</div></div>
         <button type="button" class="btn sm" data-day="${next || ""}" ${next ? "" : "disabled"} aria-label="Next day">›</button>
       </div>
+      ${conflictBanner}
       <div class="day-tools">
         ${canEdit() ? `<div class="day-add">${addButtons(date, "")}</div>` : claimHint()}
         <div class="day-find"><span class="muted">Near ${esc(C.cityShort(noonLoc))}:</span> ${searchLinks(noonLoc, ["meal", "stay", "activity"])}</div>
