@@ -1,82 +1,77 @@
-# Patagonia trip itinerary site
+# Patagonia Guys Trip — one-sheet site
 
-Static two-pane viewer for the Feb 2027 Earth River Futaleufú multi-lodge trip **with Argentina exit** (Ben’s plan): Yelcho → Paso Futaleufú → Esquel (EQS) → Buenos Aires → Colonia day trip → home from EZE.
+Feb 2027 Earth River Futaleufú trip + Buenos Aires (call-center search). Static site on nginx:alpine; hosted at
+**patagonia.rodecker.com** (TLS / reverse proxy handled by the host → container port 8080).
 
-- **Left:** expandable line-item panels (mode, ER included?, times, costs, notes).
-- **Right:** numbered map markers + route lines (Mapbox GL JS **or** Google Maps JS).
-- **Data:** `itinerary.csv` and `itinerary.json` (same legs). Download CSV from the header.
+## Layout
 
-Research / planning only — nothing booked.
+- **Top bar:** *Select Person* (top-left, default **All**) · title · view toggle **☰ By section / 📅 By date** · storage pill.
+- **Pill tabs:** All · Getting there · Earth River · Buenos Aires · Home · Flights · Stays · Dining · Activities · Notes.
+- **Board:** content on the left (accordion sections or calendar + hourly day), right column = **map quadrant** on top
+  (sticky) + *at a glance* (who, co-travelers, flights, sync status) below. Drag the divider to resize (double-click resets).
+  Phone: single column — collapsible map, content, glance.
 
-## Domain
+**By section:** expandable phase sections (legs + added items, in time order), Flights table, Stays (itinerary stays +
+added), Dining, Activities, Notes — each with Google Maps search chips per trip city and *+ Add* buttons.
 
-Intended host: **patagonia.rodecker.com**. This compose file only publishes the container on a host port (default `8080`). Terminate TLS and reverse-proxy that hostname to the container yourself (Caddy, Traefik, nginx, Cloudflare Tunnel, etc.).
+**By date:** Feb 2027 calendar (cell = night's location, leg icons, count of added items). Selecting a day shows an
+hourly timeline (6 AM–11 PM, earlier if something is scheduled) with the itinerary legs, arrivals/check-outs, added
+items, a 📍 location marker whenever the location changes, and per-hour **+🍽 / +🛏 / +🎯** add buttons and **🔍** Google
+Maps links (restaurants / hotels / things to do near where you are at that hour). Location comes from the itinerary leg
+covering that time (`from_city` / `to_city` in `itinerary.json`).
 
-## Quick local preview (no Docker)
+## People, claims & visibility
 
-```bash
-cd site
-python3 -m http.server 8765
-# open http://127.0.0.1:8765
-```
+- Click **Select Person** → *Enter last name* (password-style; case- and accent-insensitive). A correct last name adds that
+  person to the dropdown **on this device** (`localStorage`); names never appear before they are claimed.
+- Built-in codes (`core.js`): Rodecker → Dave, Kante → Ben, Manahan → Brian, Maddox → Larry.
+  **Jackson's last name is not known yet** — add it with env `PERSON_CODES="<LastName>:Jackson"` (comma list, or JSON
+  `{"<LastName>":"Jackson"}`), no code change needed.
+- **All** (default) = shared trip: Earth River legs + legs with 2+ named travelers, entries marked *shared*. Solo legs
+  (e.g. Larry's Copa flights and Santiago Hilton) are hidden.
+- **A person** sees legs/flights whose `people` include them, with tags for the other travelers; entries they own or are
+  tagged on. Selecting Dave shows his legs with Brian/Larry/Ben tags but not Larry's solo legs; selecting Larry shows all
+  of Larry's data. EarthRiver legs never show names — badge **EarthRiver**.
+- Adding/editing requires a claimed person selected; you edit only entries you own.
+- This is deliberately basic and insecure (temporary, client-side check).
 
-Without API keys the list and CSV download work; the map shows a graceful fallback message.
+## Data
 
-## Docker
+- `itinerary.json` / `itinerary.csv` — legs (source of truth for the trip; includes `people`, `from_city`, `to_city`).
+- `flights.json` / `flights.csv` — flights table.
+- User-added entries — NocoDB table `entries` via the same-origin proxy `/api/entries`, or device-only `localStorage`
+  when NocoDB isn't configured (visible **Not connected** note). Schema: `docs/NOCODB_SETUP.md`.
 
-```bash
-cd site
-export MAP_PROVIDER=mapbox
-export MAPBOX_TOKEN=pk.your_token_here
-# OR:
-# export MAP_PROVIDER=google
-# export GOOGLE_MAPS_API_KEY=AIza...
+## Env vars (docker-compose / `.env`, see `.env.example`)
 
-docker compose up -d --build
-# http://localhost:8080
-```
-
-Keys are injected at **container start** by `docker-entrypoint.sh` via `envsubst` into `config.js`. They are **not** committed in the repo.
-
-| Env var | Purpose |
+| Var | Purpose |
 |---|---|
 | `MAP_PROVIDER` | `mapbox` (default) or `google` |
-| `MAPBOX_TOKEN` | Mapbox access token |
-| `GOOGLE_MAPS_API_KEY` | Google Maps JavaScript API key |
+| `MAPBOX_TOKEN` / `GOOGLE_MAPS_API_KEY` | Map key (browser-side, as before) |
+| `PERSON_CODES` | Extra last-name codes, e.g. `Smith:Jackson` |
+| `NOCODB_URL` | NocoDB origin (+ optional sub-path), e.g. `https://nocodb.rodecker.com` |
+| `NOCODB_API_TOKEN` | NocoDB API token — **server-side only**, injected by nginx as `xc-token` |
+| `NOCODB_TABLE_ID` | Id of table `entries` |
+| `NOCODB_BASE_ID` | Base id (used by `scripts/nocodb_setup.py`) |
 
-## Data columns
+NocoDB setup for an agent: **`docs/NOCODB_SETUP.md`** (+ `scripts/nocodb_setup.py`).
 
-`seq, date, day, start_time, end_time, from_name, from_code, from_lat, from_lng, to_name, to_code, to_lat, to_lng, mode, provider, earth_river_included, est_duration, distance_km, booking_status, cost_est_usd, confidence, notes, source`
+## Run
 
-Modes: `air` | `road-van` | `taxi` | `walk` | `ferry` | `charter` | `stay`
+```bash
+docker compose up -d --build        # http://localhost:8080
+# quick preview without Docker (device-only entries, no map key):
+python3 -m http.server 8765         # http://127.0.0.1:8765
+```
 
-## Regenerating data
+## Hash links
 
-Edit / regenerate with the Python generator used to build this folder (or edit CSV and convert). Keep CSV and JSON in sync.
+`#all` `#pre` `#earth-river` `#post` `#home` `#flights` `#stays` `#dining` `#activities` `#notes` (By section) ·
+`#dates` · `#day-2027-02-13` (By date) · `#leg-25` (open a leg).
 
-## Open questions (see notes on legs 17–21)
+## Tests
 
-- Border pedestrian crossing vs vehicles-only listing
-- Earth River ~$150 credit and remis arrangement in writing
-- Luggage left with Maria in PMC when skipping return
-- Home airport (LAX/MIA/…) and exact Feb 2027 Aerolíneas EQS–AEP flight number
-
-## Phase filters & share links
-
-Tabs: **All** · **Getting there** (`pre`) · **Earth River** (`earth-river`) · **After Earth River** (`post`).
-
-Hash anchors (persist in the URL; Copy link button copies the current view):
-
-| Hash | View |
-|---|---|
-| `#all` | Full itinerary |
-| `#pre` | Getting there (HOME → Puerto Varas) |
-| `#earth-river` | Earth River lodges through Fri Feb 12 farewell at Yelcho |
-| `#post` | After Earth River — Sat Feb 13 Argentina exit for 3 guests → BA → home |
-| `#home` | Home: EZE → LIM → LAX (Feb 18–19) |
-| `#flights` | Airfare to book table (flights.json / flights.csv) |
-| `#leg-N` | Opens leg N (also switches to that leg's phase) |
-
-Share example for Ben: `https://patagonia.rodecker.com/#post`
-
-Sat Feb 13 timing (post): leave Yelcho ~**9:30 AM** → border → ~1.5h taxi → EQS for target **4:00 PM** Aerolíneas to AEP. Alt 1:50 PM needs ~7–7:30 AM leave. Farewell dinner is **Fri Feb 12** at Yelcho (not missed). Others return via Chaitén→PMC charter.
+```bash
+node --test tests/visibility.test.js     # claim + visibility rules, location-at-time, entry schema
+python3 tests/mock_nocodb.py 8899 TOKEN TABLEID   # fake NocoDB records API for proxy testing
+```

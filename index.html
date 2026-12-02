@@ -4,90 +4,122 @@
   <meta charset="utf-8" />
   <meta http-equiv="Cache-Control" content="no-cache" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Patagonia Guys Trip — Earth River Futaleufú + Buenos Aires CC — Futaleufú + Buenos Aires</title>
-  <meta name="description" content="Structured travel itinerary for Earth River Futaleufú multi-lodge + Buenos Aires." />
-  <link rel="stylesheet" href="styles.css?v=layout3" />
+  <title>Patagonia Guys Trip — Earth River Futaleufú + Buenos Aires CC</title>
+  <meta name="description" content="One-sheet itinerary for the Feb 2027 Earth River Futaleufú trip + Buenos Aires." />
+  <link rel="stylesheet" href="styles.css?v=onesheet1" />
   <link href="https://api.mapbox.com/mapbox-gl-js/v3.6.0/mapbox-gl.css" rel="stylesheet" />
 </head>
 <body>
-  <div class="app">
-    <header>
+  <div class="app" id="app">
+    <header class="topbar">
+      <div class="person-ctl">
+        <button type="button" id="person-btn" class="person-btn" aria-haspopup="menu" aria-expanded="false">
+          <span class="pb-label">Select Person</span>
+          <span class="pb-name" id="person-name">All</span>
+          <span class="caret" aria-hidden="true">▾</span>
+        </button>
+        <div id="person-menu" class="menu" role="menu" hidden></div>
+      </div>
       <h1 id="title">Patagonia Guys Trip — Earth River Futaleufú + Buenos Aires CC</h1>
+      <div class="view-toggle" role="tablist" aria-label="View">
+        <button type="button" class="vt" data-view="sections" role="tab" aria-selected="true">☰ By section</button>
+        <button type="button" class="vt" data-view="dates" role="tab" aria-selected="false">📅 By date</button>
+      </div>
+      <span id="store-status" class="store-status" title="Where entries are saved"></span>
     </header>
 
-    <aside class="list-pane">
-      <div class="filter-bar" role="tablist" aria-label="Trip phase">
-        <button type="button" class="chip on" data-filter="all" role="tab" aria-selected="true">All</button>
-        <button type="button" class="chip" data-filter="pre" role="tab" aria-selected="false">Getting there</button>
-        <button type="button" class="chip" data-filter="earth-river" role="tab" aria-selected="false">Earth River</button>
-        <button type="button" class="chip" data-filter="post" role="tab" aria-selected="false">After Earth River</button>
-        <button type="button" class="chip" data-filter="home" role="tab" aria-selected="false">Home</button>
-        <button type="button" class="chip" data-filter="flights" role="tab" aria-selected="false">Flights</button>
-        <button type="button" class="chip cat" data-filter="stays" role="tab" aria-selected="false">Stays</button>
-        <button type="button" class="chip cat" data-filter="dining" role="tab" aria-selected="false">Dining</button>
-        <button type="button" class="chip cat" data-filter="activities" role="tab" aria-selected="false">Activities</button>
-      </div>
-      <div class="status" id="status">Loading…</div>
-      <div id="leg-list"></div>
-    </aside>
+    <nav class="tabs" id="tabs" role="tablist" aria-label="Filter"></nav>
 
-    <div class="resizer" id="resizer" role="separator" aria-orientation="vertical" aria-label="Resize list and map" tabindex="0"></div>
-    <main class="map-pane">
-      <div id="map" role="application" aria-label="Trip map"></div>
-      <div id="map-fallback" class="map-fallback" aria-live="polite">
-        <div class="card">
-          <h2>Map unavailable</h2>
-          <p class="msg">Configure a map API key to show the route.</p>
+    <div class="board" id="board">
+      <section class="content" id="content" aria-live="polite"><p class="muted">Loading…</p></section>
+      <div class="resizer" id="resizer" role="separator" aria-orientation="vertical" aria-label="Resize map column" tabindex="0"></div>
+      <aside class="side" id="side">
+        <div class="map-card" id="map-card">
+          <button type="button" class="map-toggle" id="map-toggle" aria-expanded="true">🗺️ Map</button>
+          <div class="map-wrap">
+            <div id="map" role="application" aria-label="Trip map"></div>
+            <div id="map-fallback" class="map-fallback" aria-live="polite">
+              <div class="card"><h2>Map unavailable</h2><p class="msg">Configure a map API key to show the route.</p></div>
+            </div>
+            <div class="legend" aria-hidden="true">
+              <span><i class="dashed" style="border-color:#5dade2"></i> Air</span>
+              <span><i style="border-color:#58d68d"></i> Road</span>
+              <span><i class="dotted" style="border-color:#a569bd"></i> Ferry</span>
+              <span><i class="dashed" style="border-color:#f5b041"></i> Walk</span>
+            </div>
+          </div>
         </div>
-      </div>
-      <div class="legend" aria-hidden="true">
-        <span><i class="dashed" style="border-color:#5dade2"></i> Air / charter</span>
-        <span><i style="border-color:#58d68d"></i> Road / van</span>
-        <span><i style="border-color:#48c9b0"></i> Taxi</span>
-        <span><i class="dotted" style="border-color:#a569bd"></i> Ferry</span>
-        <span><i class="dashed" style="border-color:#f5b041"></i> Walk / border</span>
-      </div>
-    </main>
+        <div class="glance" id="glance"></div>
+      </aside>
+    </div>
   </div>
 
-  <script src="config.js?v=layout3"></script>
+  <dialog id="claim-dlg" class="dlg">
+    <form method="dialog" id="claim-form" autocomplete="off">
+      <h2>Claim yourself</h2>
+      <label for="claim-input">Enter last name</label>
+      <input id="claim-input" name="lastname" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Last name" required />
+      <p class="hint">Unlocks your name in the person menu on this device.</p>
+      <p class="err" id="claim-err" role="alert"></p>
+      <div class="dlg-actions">
+        <button type="button" class="btn ghost" data-close>Cancel</button>
+        <button type="submit" class="btn primary" value="ok">Claim</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="entry-dlg" class="dlg wide">
+    <form method="dialog" id="entry-form" autocomplete="off">
+      <h2 id="entry-title">Add</h2>
+      <div class="cat-pick" id="cat-pick" role="radiogroup" aria-label="Category"></div>
+      <div class="grid2">
+        <label>Title<input name="title" required placeholder="e.g. Dinner, Hotel, Walking tour" /></label>
+        <label>Place<input name="place" placeholder="Name of the place (optional)" /></label>
+        <label>Date<input name="date" type="date" required /></label>
+        <label>City<input name="city" placeholder="Auto from itinerary" /></label>
+        <label>Start<input name="start_time" type="time" /></label>
+        <label>End<input name="end_time" type="time" /></label>
+      </div>
+      <label>Link<input name="url" type="url" placeholder="https://… (reservation, Maps link)" /></label>
+      <label>Notes<textarea name="notes" rows="3" placeholder="Confirmation #, who booked, cost…"></textarea></label>
+      <fieldset class="who"><legend>Who is this for?</legend><div id="who-boxes"></div></fieldset>
+      <label class="chk"><input type="checkbox" name="shared" checked /> Share with the group (shows in the <em>All</em> view)</label>
+      <div class="find" id="entry-find"></div>
+      <p class="err" id="entry-err" role="alert"></p>
+      <div class="dlg-actions">
+        <button type="button" class="btn danger" id="entry-del" hidden>Delete</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn ghost" data-close>Cancel</button>
+        <button type="submit" class="btn primary" value="ok">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="config.js?v=onesheet1"></script>
   <script>
     (function () {
       var c = window.PATAGONIA_CONFIG || {};
       var provider = (c.MAP_PROVIDER || "mapbox").toLowerCase();
-      if (provider === "google" && c.GOOGLE_MAPS_API_KEY) {
+      function fail(msg) {
+        var el = document.getElementById("map-fallback");
+        if (el) { el.classList.add("visible"); el.querySelector(".msg").textContent = msg; }
+      }
+      if (provider === "google" && c.GOOGLE_MAPS_API_KEY && !/^\$\{/.test(c.GOOGLE_MAPS_API_KEY)) {
         var s = document.createElement("script");
-        s.src = "https://maps.googleapis.com/maps/api/js?key=" +
-          encodeURIComponent(c.GOOGLE_MAPS_API_KEY) +
-          "&callback=__patagoniaInitGoogle";
-        s.async = true;
-        s.defer = true;
-        s.onerror = function () {
-          var el = document.getElementById("map-fallback");
-          if (el) {
-            el.classList.add("visible");
-            el.querySelector(".msg").textContent =
-              "Google Maps script blocked or key invalid. List still works.";
-          }
-        };
+        s.src = "https://maps.googleapis.com/maps/api/js?key=" + encodeURIComponent(c.GOOGLE_MAPS_API_KEY) + "&callback=__patagoniaInitGoogle";
+        s.async = true; s.defer = true;
+        s.onerror = function () { fail("Google Maps script blocked or key invalid. The sheet still works."); };
         document.head.appendChild(s);
-      } else if (provider !== "google") {
+      } else if (provider !== "google" && c.MAPBOX_TOKEN && !/^\$\{/.test(c.MAPBOX_TOKEN)) {
         var m = document.createElement("script");
         m.src = "https://api.mapbox.com/mapbox-gl-js/v3.6.0/mapbox-gl.js";
         m.async = true;
-        m.onerror = function () {
-          var el = document.getElementById("map-fallback");
-          if (el) {
-            el.classList.add("visible");
-            el.querySelector(".msg").textContent =
-              "Mapbox GL failed to load (network). List still works.";
-          }
-        };
+        m.onerror = function () { fail("Mapbox GL failed to load (network). The sheet still works."); };
         document.head.appendChild(m);
       }
     })();
   </script>
-  
-  <script src="app.js?v=layout3"></script>
+  <script src="core.js?v=onesheet1"></script>
+  <script src="app.js?v=onesheet1"></script>
 </body>
 </html>

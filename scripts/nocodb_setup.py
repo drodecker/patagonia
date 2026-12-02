@@ -1,0 +1,140 @@
+#!/usr/bin/env python3
+"""Create (idempotently) the NocoDB tables for the Patagonia site and seed reference data.
+
+Env (required): NOCODB_URL, NOCODB_API_TOKEN, NOCODB_BASE_ID
+Usage:
+  python3 scripts/nocodb_setup.py            # create tables if missing, seed legs + flights, print env lines
+  python3 scripts/nocodb_setup.py --no-seed  # only create tables
+  python3 scripts/nocodb_setup.py --check    # read-only: verify tables/columns and the records API
+Stdlib only. Spec: docs/NOCODB_SETUP.md
+"""
+import json, os, sys, urllib.request, urllib.error
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+URL = os.environ.get("NOCODB_URL", "").rstrip("/")
+TOKEN = os.environ.get("NOCODB_API_TOKEN", "")
+BASE = os.environ.get("NOCODB_BASE_ID", "")
+
+T, L, D, B, N, U, DT = "SingleLineText", "LongText", "Date", "Checkbox", "Number", "URL", "DateTime"
+
+def sel(*opts):
+    return {"uidt": "SingleSelect", "colOptions": {"options": [{"title": o} for o in opts]}}
+
+# column_name -> uidt (or dict). Must match docs/NOCODB_SETUP.md and core.js toRecord().
+TABLES = {
+    "entries": [
+        ("entry_id", T), ("owner", T), ("people", T), ("shared", B),
+        ("date", D), ("start_time", T), ("end_time", T), ("category", sel("meal", "stay", "activity", "flight", "note")),
+        ("title", T), ("place", T), ("city", T), ("notes", L), ("url", U), ("leg_seq", N), ("created_at", DT), ("updated_at", DT),
+    ],
+    "legs": [
+        ("seq", N), ("phase", sel("pre", "earth-river", "post", "home")), ("date", D), ("day", T), ("start_time", T), ("end_time", T),
+        ("from_name", T), ("from_code", T), ("from_city", T), ("from_lat", "Decimal"), ("from_lng", "Decimal"),
+        ("to_name", T), ("to_code", T), ("to_city", T), ("to_lat", "Decimal"), ("to_lng", "Decimal"),
+        ("mode", T), ("provider", T), ("earth_river_included", T), ("people", T), ("est_duration", T), ("distance_km", T),
+        ("booking_status", T), ("cost_est_usd", T), ("confidence", T), ("notes", L), ("source", L),
+    ],
+    "flights": [
+        ("flight_id", T), ("route", T), ("date", T), ("time", T), ("carrier", T), ("status", T), ("est_fare", T),
+        ("notes", L), ("people", T), ("legs", T), ("included", B), ("booked", B),
+    ],
+}
+
+def api(method, path, body=None):
+    req = urllib.request.Request(URL + path, method=method, data=None if body is None else json.dumps(body).encode(),
+                                 headers={"xc-token": TOKEN, "content-type": "application/json", "accept": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            raw = r.read()
+            return json.loads(raw) if raw else None
+    except urllib.error.HTTPError as e:
+        sys.exit(f"{method} {path} -> HTTP {e.code}: {e.read().decode(errors='replace')[:500]}")
+
+def col(name, spec):
+    c = {"column_name": name, "title": name}
+    c.update(spec if isinstance(spec, dict) else {"uidt": spec})
+    if c["uidt"] == "Date":
+        c["meta"] = {"date_format": "YYYY-MM-DD"}
+    return c
+
+def tables():
+    return {t["title"]: t for t in (api("GET", f"/api/v2/meta/bases/{BASE}/tables") or {}).get("list", [])}
+
+def ensure_tables():
+    have = tables()
+    for name, cols in TABLES.items():
+        if name in have:
+            meta = api("GET", f"/api/v2/meta/tables/{have[name]['id']}")
+            present = {c["title"] for c in meta.get("columns", [])}
+            for cname, spec in cols:
+                if cname not in present:
+                    print(f"  + adding column {name}.{cname}")
+                    api("POST", f"/api/v2/meta/tables/{have[name]['id']}/columns", col(cname, spec))
+            print(f"table {name}: exists ({have[name]['id']})")
+        else:
+            t = api("POST", f"/api/v2/meta/bases/{BASE}/tables", {"table_name": name, "title": name, "columns": [col(c, s) for c, s in cols]})
+            print(f"table {name}: created ({t['id']})")
+    return tables()
+
+def all_ids(tid):
+    ids, off = [], 0
+    while True:
+        j = api("GET", f"/api/v2/tables/{tid}/records?fields=Id&limit=1000&offset={off}")
+        lst = j.get("list", [])
+        ids += [r["Id"] for r in lst]
+        if not lst or j.get("pageInfo", {}).get("isLastPage", True):
+            return ids
+        off += len(lst)
+
+def replace_rows(tid, rows):
+    ids = all_ids(tid)
+    for i in range(0, len(ids), 100):
+        api("DELETE", f"/api/v2/tables/{tid}/records", [{"Id": x} for x in ids[i:i + 100]])
+    for i in range(0, len(rows), 100):
+        api("POST", f"/api/v2/tables/{tid}/records", rows[i:i + 100])
+
+def seed(have):
+    it = json.loads((ROOT / "itinerary.json").read_text(encoding="utf-8"))
+    fl = json.loads((ROOT / "flights.json").read_text(encoding="utf-8"))
+    keys = [c for c, _ in TABLES["legs"]]
+    legs = []
+    for l in it["legs"]:
+        r = {k: l.get(k) for k in keys}
+        r["people"] = ",".join(l.get("people", []))
+        for k in ("from_lat", "from_lng", "to_lat", "to_lng"):
+            r[k] = None if l.get(k) in (None, "") else float(l[k])
+        legs.append(r)
+    flights = [{"flight_id": f["id"], "route": f["route"], "date": f["date"], "time": f["time"], "carrier": f["carrier"],
+                "status": f.get("status", ""), "est_fare": f.get("est_fare", ""), "notes": f.get("notes", ""),
+                "people": ",".join(f.get("people", [])), "legs": ",".join(str(x) for x in f.get("legs", [])),
+                "included": bool(f.get("included")), "booked": bool(f.get("booked"))} for f in fl["rows"]]
+    replace_rows(have["legs"]["id"], legs); print(f"seeded legs: {len(legs)}")
+    replace_rows(have["flights"]["id"], flights); print(f"seeded flights: {len(flights)}")
+    # entries is user data: never wiped or seeded.
+
+def check(have):
+    ok = True
+    for name, cols in TABLES.items():
+        if name not in have:
+            print(f"MISSING table {name}"); ok = False; continue
+        meta = api("GET", f"/api/v2/meta/tables/{have[name]['id']}")
+        present = {c["title"] for c in meta.get("columns", [])}
+        miss = [c for c, _ in cols if c not in present]
+        print(f"{name}: {have[name]['id']} " + ("OK" if not miss else f"missing columns {miss}"))
+        ok = ok and not miss
+    j = api("GET", f"/api/v2/tables/{have['entries']['id']}/records?limit=1") if "entries" in have else None
+    print("entries records API:", "OK" if j is not None and "list" in j else "FAIL")
+    return ok
+
+if __name__ == "__main__":
+    if not (URL and TOKEN and BASE):
+        sys.exit("Set NOCODB_URL, NOCODB_API_TOKEN, NOCODB_BASE_ID")
+    if "--check" in sys.argv:
+        sys.exit(0 if check(tables()) else 1)
+    have = ensure_tables()
+    if "--no-seed" not in sys.argv:
+        seed(have)
+    check(have)
+    print("\n# Put these in the deployment env (.env next to docker-compose.yml):")
+    print(f"NOCODB_URL={URL}\nNOCODB_BASE_ID={BASE}\nNOCODB_TABLE_ID={have['entries']['id']}\nNOCODB_API_TOKEN=<the token you used>")

@@ -1,11 +1,9 @@
-# Example deploy for patagonia.rodecker.com
-# Reverse proxy / TLS (Caddy, Traefik, nginx, Cloudflare) is left to the host —
-# point that proxy at this container's port 8080 (or change ports below).
+# Deploy for patagonia.rodecker.com — reverse proxy / TLS is left to the host (point it at port 8080).
 #
-# Usage:
-#   export MAPBOX_TOKEN=pk....
-#   # or: export MAP_PROVIDER=google GOOGLE_MAPS_API_KEY=AIza...
+#   cp .env.example .env   # fill in values (see docs/NOCODB_SETUP.md)
 #   docker compose up -d --build
+#
+# Without NOCODB_* the site runs read-only for shared data and keeps added items on each device (shows "Not connected").
 
 services:
   patagonia:
@@ -17,4 +15,11 @@ services:
       MAP_PROVIDER: ${MAP_PROVIDER:-mapbox}
       MAPBOX_TOKEN: ${MAPBOX_TOKEN:-}
       GOOGLE_MAPS_API_KEY: ${GOOGLE_MAPS_API_KEY:-}
+      # Last-name claim codes added to the built-in four (Rodecker, Kante, Manahan, Maddox). Jackson: "<LastName>:Jackson"
+      PERSON_CODES: ${PERSON_CODES:-}
+      # NocoDB (server-side only — the token is injected by nginx, never sent to browsers)
+      NOCODB_URL: ${NOCODB_URL:-}
+      NOCODB_API_TOKEN: ${NOCODB_API_TOKEN:-}
+      NOCODB_BASE_ID: ${NOCODB_BASE_ID:-}
+      NOCODB_TABLE_ID: ${NOCODB_TABLE_ID:-}
     restart: unless-stopped

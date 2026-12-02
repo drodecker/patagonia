@@ -47,7 +47,9 @@
       "source": "Larry email: Futaleufú Trip – Lawrence Maddox Flights & Hotel (Feb 2027)",
       "people": [
         "Larry"
-      ]
+      ],
+      "from_city": "Los Angeles, CA",
+      "to_city": "Panama City, Panama"
     },
     {
       "seq": 2,
@@ -76,7 +78,9 @@
       "source": "Larry email: Futaleufú Trip – Lawrence Maddox Flights & Hotel (Feb 2027)",
       "people": [
         "Larry"
-      ]
+      ],
+      "from_city": "Panama City, Panama",
+      "to_city": "Santiago, Chile"
     },
     {
       "seq": 3,
@@ -106,7 +110,9 @@
       "people": [
         "Dave",
         "Brian"
-      ]
+      ],
+      "from_city": "Los Angeles, CA",
+      "to_city": "Santiago, Chile"
     },
     {
       "seq": 4,
@@ -135,7 +141,9 @@
       "source": "Larry email: Futaleufú Trip – Lawrence Maddox Flights & Hotel (Feb 2027)",
       "people": [
         "Larry"
-      ]
+      ],
+      "from_city": "Santiago, Chile",
+      "to_city": "Santiago, Chile"
     },
     {
       "seq": 5,
@@ -166,7 +174,9 @@
         "Dave",
         "Brian",
         "Larry"
-      ]
+      ],
+      "from_city": "Santiago, Chile",
+      "to_city": "Puerto Montt, Chile"
     },
     {
       "seq": 6,
@@ -197,7 +207,9 @@
         "Dave",
         "Ben",
         "Larry"
-      ]
+      ],
+      "from_city": "Puerto Montt, Chile",
+      "to_city": "Puerto Varas, Chile"
     },
     {
       "seq": 7,
@@ -229,7 +241,9 @@
         "Dave",
         "Ben",
         "Larry"
-      ]
+      ],
+      "from_city": "Puerto Varas, Chile",
+      "to_city": "Puerto Varas, Chile"
     },
     {
       "seq": 8,
@@ -261,7 +275,9 @@
         "Dave",
         "Ben",
         "Larry"
-      ]
+      ],
+      "from_city": "Puerto Varas, Chile",
+      "to_city": "Puerto Montt, Chile"
     },
     {
       "seq": 9,
@@ -293,7 +309,9 @@
         "Dave",
         "Ben",
         "Larry"
-      ]
+      ],
+      "from_city": "Puerto Montt, Chile",
+      "to_city": "Chaitén, Chile"
     },
     {
       "seq": 10,
@@ -325,7 +343,9 @@
         "Dave",
         "Ben",
         "Larry"
-      ]
+      ],
+      "from_city": "Chaitén, Chile",
+      "to_city": "Futaleufú, Chile"
     },
     {
       "seq": 11,
@@ -357,7 +377,9 @@
         "Dave",
         "Ben",
         "Larry"
-      ]
+      ],
+      "from_city": "Futaleufú, Chile",
+      "to_city": "Futaleufú, Chile"
     },
     {
       "seq": 12,
@@ -389,7 +411,9 @@
         "Dave",
         "Ben",
         "Larry"
-      ]
+      ],
+      "from_city": "Futaleufú, Chile",
+      "to_city": "Futaleufú, Chile"
     },
     {
       "seq": 13,
@@ -421,7 +445,9 @@
         "Dave",
         "Ben",
         "Larry"
-      ]
+      ],
+      "from_city": "Futaleufú, Chile",
+      "to_city": "Futaleufú, Chile"
     },
     {
       "seq": 14,
@@ -453,7 +479,9 @@
         "Dave",
         "Ben",
         "Larry"
-      ]
+      ],
+      "from_city": "Futaleufú, Chile",
+      "to_city": "Futaleufú, Chile"
     },
     {
       "seq": 15,
@@ -485,7 +513,9 @@
         "Dave",
         "Ben",
         "Larry"
-      ]
+      ],
+      "from_city": "Futaleufú, Chile",
+      "to_city": "Futaleufú, Chile"
     },
     {
       "seq": 16,
@@ -517,7 +547,9 @@
         "Dave",
         "Ben",
         "Larry"
-      ]
+      ],
+      "from_city": "Futaleufú, Chile",
+      "to_city": "Futaleufú, Chile"
     },
     {
       "seq": 17,
@@ -549,7 +581,9 @@
         "Dave",
         "Ben",
         "Larry"
-      ]
+      ],
+      "from_city": "Futaleufú, Chile",
+      "to_city": "Futaleufú, Chile"
     },
     {
       "seq": 18,
@@ -581,7 +615,9 @@
         "Dave",
         "Ben",
         "Larry"
-      ]
+      ],
+      "from_city": "Futaleufú, Chile",
+      "to_city": "Futaleufú, Chile"
     },
     {
       "seq": 19,
@@ -613,7 +649,9 @@
         "Dave",
         "Ben",
         "Larry"
-      ]
+      ],
+      "from_city": "Futaleufú, Chile",
+      "to_city": "Futaleufú, Chile"
     },
     {
       "seq": 20,
@@ -645,7 +683,9 @@
         "Dave",
         "Ben",
         "Larry"
-      ]
+      ],
+      "from_city": "Futaleufú, Chile",
+      "to_city": "Futaleufú, Chile"
     },
     {
       "seq": 21,
@@ -677,7 +717,9 @@
         "Dave",
         "Ben",
         "Larry"
-      ]
+      ],
+      "from_city": "Futaleufú, Chile",
+      "to_city": "Futaleufú, Chile"
     },
     {
       "seq": 22,
@@ -709,7 +751,9 @@
         "Dave",
         "Ben",
         "Larry"
-      ]
+      ],
+      "from_city": "Futaleufú, Chile",
+      "to_city": "Futaleufú, Chile"
     },
     {
       "seq": 23,
@@ -740,7 +784,9 @@
         "Dave",
         "Ben",
         "Larry"
-      ]
+      ],
+      "from_city": "Futaleufú, Chile",
+      "to_city": "Trevelin, Argentina"
     },
     {
       "seq": 24,
@@ -771,7 +817,9 @@
         "Dave",
         "Ben",
         "Larry"
-      ]
+      ],
+      "from_city": "Trevelin, Argentina",
+      "to_city": "Esquel, Argentina"
     },
     {
       "seq": 25,
@@ -802,7 +850,9 @@
         "Dave",
         "Ben",
         "Larry"
-      ]
+      ],
+      "from_city": "Esquel, Argentina",
+      "to_city": "Buenos Aires, Argentina"
     },
     {
       "seq": 26,
@@ -833,7 +883,9 @@
         "Dave",
         "Ben",
         "Larry"
-      ]
+      ],
+      "from_city": "Buenos Aires, Argentina",
+      "to_city": "Palermo, Buenos Aires"
     },
     {
       "seq": 27,
@@ -864,7 +916,9 @@
         "Dave",
         "Ben",
         "Larry"
-      ]
+      ],
+      "from_city": "Palermo, Buenos Aires",
+      "to_city": "Palermo, Buenos Aires"
     },
     {
       "seq": 28,
@@ -895,7 +949,9 @@
         "Dave",
         "Ben",
         "Larry"
-      ]
+      ],
+      "from_city": "Buenos Aires, Argentina",
+      "to_city": "Buenos Aires, Argentina"
     },
     {
       "seq": 29,
@@ -926,7 +982,9 @@
         "Dave",
         "Ben",
         "Larry"
-      ]
+      ],
+      "from_city": "Buenos Aires, Argentina",
+      "to_city": "Colonia del Sacramento, Uruguay"
     },
     {
       "seq": 30,
@@ -957,7 +1015,9 @@
         "Dave",
         "Ben",
         "Larry"
-      ]
+      ],
+      "from_city": "Colonia del Sacramento, Uruguay",
+      "to_city": "Buenos Aires, Argentina"
     },
     {
       "seq": 31,
@@ -988,7 +1048,9 @@
         "Dave",
         "Ben",
         "Larry"
-      ]
+      ],
+      "from_city": "Buenos Aires, Argentina",
+      "to_city": "Buenos Aires, Argentina"
     },
     {
       "seq": 32,
@@ -1019,7 +1081,9 @@
         "Dave",
         "Ben",
         "Larry"
-      ]
+      ],
+      "from_city": "Palermo, Buenos Aires",
+      "to_city": "Palermo, Buenos Aires"
     },
     {
       "seq": 33,
@@ -1050,7 +1114,9 @@
         "Dave",
         "Ben",
         "Larry"
-      ]
+      ],
+      "from_city": "Palermo, Buenos Aires",
+      "to_city": "Palermo, Buenos Aires"
     },
     {
       "seq": 34,
@@ -1080,7 +1146,9 @@
       "people": [
         "Dave",
         "Larry"
-      ]
+      ],
+      "from_city": "Palermo, Buenos Aires",
+      "to_city": "Buenos Aires, Argentina"
     },
     {
       "seq": 35,
@@ -1110,7 +1178,9 @@
       "people": [
         "Dave",
         "Larry"
-      ]
+      ],
+      "from_city": "Buenos Aires, Argentina",
+      "to_city": "Lima, Peru"
     },
     {
       "seq": 36,
@@ -1140,7 +1210,9 @@
       "people": [
         "Dave",
         "Larry"
-      ]
+      ],
+      "from_city": "Lima, Peru",
+      "to_city": "Los Angeles, CA"
     }
   ],
   "travelers": [

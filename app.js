@@ -1,750 +1,745 @@
-/* Patagonia itinerary viewer — phase filters, hash deep-links, Mapbox/Google */
+/* Patagonia one-sheet: By section / By date views, person claims, entries (NocoDB via /api proxy or local), map quadrant */
 (function () {
-  const MODE_ICON = {
-    air: "✈️",
-    "road-van": "🚐",
-    taxi: "🚕",
-    walk: "🚶",
-    ferry: "⛴️",
-    charter: "🛩️",
-    stay: "🛏️",
+  "use strict";
+  const C = window.PGCore;
+  const ALL = C.ALL;
+
+  const MODE_ICON = { air: "✈️", "road-van": "🚐", taxi: "🚕", walk: "🚶", ferry: "⛴️", charter: "🛩️", stay: "🛏️" };
+  const MODE_COLOR = { air: "#5dade2", "road-van": "#58d68d", taxi: "#48c9b0", walk: "#f5b041", ferry: "#a569bd", charter: "#ec7063", stay: "#85929e" };
+  const CAT = {
+    meal: { icon: "🍽️", label: "Meal", plural: "Dining" },
+    stay: { icon: "🛏️", label: "Stay", plural: "Stays" },
+    activity: { icon: "🎯", label: "Activity", plural: "Activities" },
+    flight: { icon: "✈️", label: "Flight", plural: "Flights" },
+    note: { icon: "📝", label: "Note", plural: "Notes" },
   };
-  const MODE_COLOR = {
-    air: "#5dade2",
-    "road-van": "#58d68d",
-    taxi: "#48c9b0",
-    walk: "#f5b041",
-    ferry: "#a569bd",
-    charter: "#ec7063",
-    stay: "#85929e",
-  };
-  const PHASE_FILTERS = new Set(["all", "pre", "earth-river", "post", "home", "flights", "stays", "dining", "activities"]);
-  const CATEGORIES = {
-    stays: { label: "Stays", fields: "name · city · check-in/out · nights · confirmation · cost · Earth River included?" },
-    dining: { label: "Dining", fields: "name · city · date/time · party · reservation status · link" },
-    activities: { label: "Activities", fields: "name · city · date/time · type (tour, show, meeting) · cost · link" },
-  };
-  const PHASE_LABEL = {
-    all: "All",
-    pre: "Getting there",
-    "earth-river": "Earth River",
-    post: "After Earth River",
-    home: "Home",
-    flights: "Flights",
-    stays: "Stays",
-    dining: "Dining",
-    activities: "Activities",
-  };
+  const ADD_CATS = ["meal", "stay", "activity", "note"];
+  const PHASES = [
+    { key: "pre", label: "Getting there", sub: "LAX → Santiago → Puerto Montt / Puerto Varas" },
+    { key: "earth-river", label: "Earth River", sub: "Lonconao · Peuma · Yelcho — Futaleufú" },
+    { key: "post", label: "Buenos Aires", sub: "Futaleufú → Esquel → Buenos Aires (call-center search)" },
+    { key: "home", label: "Home", sub: "EZE → Lima → LAX" },
+  ];
+  const TABS = [
+    ["all", "All"], ["pre", "Getting there"], ["earth-river", "Earth River"], ["post", "Buenos Aires"], ["home", "Home"],
+    ["flights", "✈️ Flights"], ["stays", "🛏️ Stays"], ["dining", "🍽️ Dining"], ["activities", "🎯 Activities"], ["notes", "📝 Notes"],
+  ];
+  const TAB_CAT = { stays: "stay", dining: "meal", activities: "activity", notes: "note", flights: "flight" };
+  const LS = { claimed: "pg.claimed", person: "pg.person", local: "pg.entries.local", sideW: "pg.sideW", map: "pg.mapOpen" };
 
   const state = {
-    legs: [],
-    activeSeq: null,
-    filter: "all",
-    provider: null,
-    mapReady: false,
+    legs: [], flights: { rows: [], footnotes: [] }, entries: [],
+    codes: C.parsePersonCodes(cfg().PERSON_CODES),
+    claimed: readJSON(LS.claimed, []), person: ALL,
+    view: "sections", tab: "all", day: null, activeSeq: null,
+    openSecs: new Set(["pre"]),
+    store: { mode: "local", note: "" },
+    provider: null, mapReady: false,
     google: { map: null, markers: [], polylines: [], info: null },
-    mapbox: { map: null, markers: [] },
+    mapbox: { map: null, markers: [], popup: null },
   };
 
-  function peopleChips(p){return (p||[]).map(n=>`<span class="badge person p-${n.toLowerCase()}">${n}</span>`).join(' ');}
-  function $(sel) { return document.querySelector(sel); }
+  // ---------- utils ----------
   function cfg() { return window.PATAGONIA_CONFIG || {}; }
+  function $(s, r) { return (r || document).querySelector(s); }
+  function $$(s, r) { return Array.from((r || document).querySelectorAll(s)); }
+  function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+  function readJSON(k, d) { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } }
+  function writeJSON(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+  function waitFor(pred, ms) { return new Promise((res) => { const t0 = Date.now(); (function tick() { if (pred()) return res(true); if (Date.now() - t0 > ms) return res(false); setTimeout(tick, 50); })(); }); }
+  const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  function dObj(iso) { return new Date(iso + "T12:00:00Z"); }
+  function fmtDay(iso, long) { const d = dObj(iso); return `${DOW[d.getUTCDay()]} ${MON[d.getUTCMonth()]} ${d.getUTCDate()}` + (long ? `, ${d.getUTCFullYear()}` : ""); }
+  function fmtHour(h) { const H = Math.floor(h) % 24; const ap = H < 12 ? "AM" : "PM"; const hh = H % 12 === 0 ? 12 : H % 12; return `${hh} ${ap}`; }
+  function fmtTime(t) { const h = C.parseClock(t); if (h == null) return ""; const H = Math.floor(h), M = Math.round((h - H) * 60); return `${H % 12 === 0 ? 12 : H % 12}:${String(M).padStart(2, "0")} ${H < 12 ? "AM" : "PM"}`; }
+  function short(n, k) { n = n || ""; k = k || 36; return n.length > k ? n.slice(0, k - 2) + "…" : n; }
+  function chips(names) { return (names || []).map((n) => `<span class="tag p-${esc(n.toLowerCase())}">${esc(n)}</span>`).join(""); }
+  function erBadge(leg) {
+    const k = String(leg.earth_river_included || "no").toLowerCase();
+    if (k === "yes") return '<span class="badge er">EarthRiver</span>';
+    if (k === "partial") return '<span class="badge er-part">EarthRiver (partial)</span>';
+    if (/^booked/i.test(leg.booking_status || "")) return '<span class="badge booked">Booked</span>';
+    if (/to book|tbd/i.test(leg.booking_status || "")) return '<span class="badge to-book">To book</span>';
+    return "";
+  }
+  function isClaimed(p) { return state.claimed.includes(p); }
+  function canEdit() { return state.person !== ALL && isClaimed(state.person); }
 
-  function waitFor(pred, timeoutMs) {
-    return new Promise(function (resolve) {
-      var start = Date.now();
-      (function tick() {
-        if (pred()) return resolve(true);
-        if (Date.now() - start > timeoutMs) return resolve(false);
-        setTimeout(tick, 50);
-      })();
+  // ---------- visibility (person rules live in core.js) ----------
+  function vLegs() { return C.visibleLegs(state.legs, state.person); }
+  function vFlights() { return C.visibleFlights(state.flights.rows, state.person); }
+  function vEntries() { return C.visibleEntries(state.entries, state.person); }
+  function legDates(legs) { return C.tripDates(legs, []); }
+  function phaseOfDate(date, legs) {
+    let ph = null;
+    legs.slice().sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a._h - b._h)).forEach((l) => { if (l.date <= date) ph = l.phase; });
+    return ph || (legs[0] && legs[0].phase) || "pre";
+  }
+
+  // ---------- storage ----------
+  const API = (cfg().API_BASE && !C.unset(cfg().API_BASE) ? cfg().API_BASE : "/api").replace(/\/$/, "");
+  const Store = {
+    async init() {
+      const want = String(cfg().STORAGE || "").toLowerCase() === "nocodb";
+      if (!want) { state.store = { mode: "local", note: "Not connected — entries save on this device only" }; return; }
+      try {
+        await Store.fetchRemote();
+        state.store = { mode: "nocodb", note: "Synced (NocoDB)" };
+      } catch (e) {
+        console.warn("NocoDB unavailable, using local entries", e);
+        state.store = { mode: "local", note: "NocoDB not reachable — entries save on this device only" };
+      }
+    },
+    async fetchRemote() {
+      const out = [];
+      let offset = 0;
+      for (let i = 0; i < 20; i++) {
+        const r = await fetch(`${API}/entries?limit=500&offset=${offset}`, { headers: { accept: "application/json" }, cache: "no-store" });
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        const j = await r.json();
+        (j.list || []).forEach((x) => out.push(C.normalizeEntry(x)));
+        if (!j.pageInfo || j.pageInfo.isLastPage !== false || !(j.list || []).length) break;
+        offset += (j.list || []).length;
+      }
+      return out;
+    },
+    local() { return readJSON(LS.local, []).map((x) => C.normalizeEntry(Object.assign({}, x, { local: true }))); },
+    saveLocal(list) { writeJSON(LS.local, list.map((e) => Object.assign({}, e, { local: true }))); },
+    async load() {
+      let remote = [];
+      if (state.store.mode === "nocodb") {
+        try { remote = await Store.fetchRemote(); } catch (e) { state.store = { mode: "local", note: "NocoDB not reachable — entries save on this device only" }; }
+      }
+      const ids = new Set(remote.map((e) => e.id));
+      state.entries = remote.concat(Store.local().filter((e) => !ids.has(e.id)));
+    },
+    async upsert(e) {
+      const now = new Date().toISOString();
+      e.updated_at = now; if (!e.created_at) e.created_at = now;
+      if (state.store.mode === "nocodb" && !e.local) {
+        const isNew = e.nc_id == null;
+        const r = await fetch(`${API}/entries`, { method: isNew ? "POST" : "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(isNew ? C.toRecord(e) : [C.toRecord(e)]) });
+        if (!r.ok) throw new Error("Save failed (HTTP " + r.status + ")");
+        if (isNew) { try { const j = await r.json(); const id = Array.isArray(j) ? j[0] && j[0].Id : j.Id; if (id != null) e.nc_id = id; } catch (x) {} }
+      } else {
+        e.local = true;
+        const list = Store.local().filter((x) => x.id !== e.id); list.push(e); Store.saveLocal(list);
+      }
+      const i = state.entries.findIndex((x) => x.id === e.id);
+      if (i >= 0) state.entries[i] = e; else state.entries.push(e);
+    },
+    async remove(e) {
+      if (state.store.mode === "nocodb" && !e.local && e.nc_id != null) {
+        const r = await fetch(`${API}/entries`, { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify([{ Id: e.nc_id }]) });
+        if (!r.ok) throw new Error("Delete failed (HTTP " + r.status + ")");
+      } else Store.saveLocal(Store.local().filter((x) => x.id !== e.id));
+      state.entries = state.entries.filter((x) => x.id !== e.id);
+    },
+  };
+
+  // ---------- person control ----------
+  function renderPerson() {
+    $("#person-name").textContent = state.person === ALL ? "All" : state.person;
+    $("#person-btn").classList.toggle("claimed", state.person !== ALL);
+    const m = $("#person-menu");
+    const items = [`<button role="menuitem" data-person="${ALL}" class="${state.person === ALL ? "on" : ""}">👥 All <small>shared trip</small></button>`]
+      .concat(state.claimed.map((p) => `<button role="menuitem" data-person="${esc(p)}" class="${state.person === p ? "on" : ""}">👤 ${esc(p)}</button>`))
+      .concat([`<hr/>`, `<button role="menuitem" data-act="claim">🔑 Claim yourself…</button>`])
+      .concat(state.claimed.length ? [`<button role="menuitem" data-act="forget" class="muted">Forget names on this device</button>`] : []);
+    m.innerHTML = items.join("");
+  }
+  function openMenu(open) {
+    const m = $("#person-menu");
+    m.hidden = !open;
+    $("#person-btn").setAttribute("aria-expanded", open ? "true" : "false");
+  }
+  function openClaim() {
+    openMenu(false);
+    const d = $("#claim-dlg");
+    $("#claim-err").textContent = "";
+    $("#claim-input").value = "";
+    d.showModal();
+    setTimeout(() => $("#claim-input").focus(), 30);
+  }
+  function setPerson(p) {
+    if (p !== ALL && !isClaimed(p)) p = ALL;
+    state.person = p;
+    localStorage.setItem(LS.person, p);
+    if (state.view === "dates" && state.day && !C.tripDates(vLegs(), vEntries()).includes(state.day)) state.day = null;
+    renderAll();
+  }
+  function wirePerson() {
+    $("#person-btn").addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (!state.claimed.length) return openClaim();
+      openMenu($("#person-menu").hidden);
+    });
+    $("#person-menu").addEventListener("click", (e) => {
+      const b = e.target.closest("button"); if (!b) return;
+      if (b.dataset.act === "claim") return openClaim();
+      if (b.dataset.act === "forget") { state.claimed = []; writeJSON(LS.claimed, []); openMenu(false); setPerson(ALL); return; }
+      openMenu(false); setPerson(b.dataset.person);
+    });
+    document.addEventListener("click", (e) => { if (!e.target.closest(".person-ctl")) openMenu(false); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") openMenu(false); });
+    $("#claim-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const who = C.resolveLastName($("#claim-input").value, state.codes);
+      if (!who) { $("#claim-err").textContent = "Not recognized. Try your last name."; $("#claim-input").select(); return; }
+      if (!isClaimed(who)) { state.claimed.push(who); writeJSON(LS.claimed, state.claimed); }
+      $("#claim-dlg").close();
+      setPerson(who);
+    });
+    $$("dialog [data-close]").forEach((b) => b.addEventListener("click", () => b.closest("dialog").close()));
+  }
+
+  // ---------- tabs & view ----------
+  function renderTabs() {
+    $("#tabs").innerHTML = TABS.map(([k, l]) => `<button type="button" class="pill${state.tab === k ? " on" : ""}" data-tab="${k}" role="tab" aria-selected="${state.tab === k}">${l}</button>`).join("");
+    $$(".vt").forEach((b) => { const on = b.dataset.view === state.view; b.classList.toggle("on", on); b.setAttribute("aria-selected", on); });
+  }
+  function setHash(replace) {
+    let h = state.view === "dates" ? (state.day ? "day-" + state.day : "dates") : state.activeSeq ? "leg-" + state.activeSeq : state.tab;
+    if (state.view === "dates" && state.tab !== "all" && !state.day) h = "dates-" + state.tab;
+    const next = "#" + h;
+    if (location.hash === next) return;
+    (replace ? history.replaceState : history.pushState).call(history, null, "", next);
+  }
+  function applyHash() {
+    const raw = decodeURIComponent((location.hash || "").replace(/^#/, "")).toLowerCase();
+    state.activeSeq = null;
+    let m;
+    if ((m = raw.match(/^day-(\d{4}-\d{2}-\d{2})$/))) { state.view = "dates"; state.day = m[1]; }
+    else if (raw === "dates") { state.view = "dates"; }
+    else if ((m = raw.match(/^dates-([a-z-]+)$/)) && TABS.some((t) => t[0] === m[1])) { state.view = "dates"; state.tab = m[1]; }
+    else if ((m = raw.match(/^leg-(\d+)$/))) {
+      state.view = "sections"; state.activeSeq = +m[1];
+      const leg = state.legs.find((l) => l.seq === state.activeSeq);
+      if (leg) { state.openSecs.add(leg.phase); if (state.tab !== "all" && state.tab !== leg.phase) state.tab = "all"; }
+    } else if (TABS.some((t) => t[0] === raw)) { state.view = "sections"; state.tab = raw; if (PHASES.some((p) => p.key === raw) || TAB_CAT[raw]) state.openSecs.add(raw); }
+    renderAll();
+    if (state.activeSeq) { const el = document.getElementById("leg-" + state.activeSeq); if (el) { el.open = true; el.scrollIntoView({ block: "center" }); } focusMapOnLeg(state.activeSeq); }
+  }
+  function wireTabs() {
+    $("#tabs").addEventListener("click", (e) => {
+      const b = e.target.closest(".pill"); if (!b) return;
+      state.tab = b.dataset.tab; state.activeSeq = null;
+      if (state.view === "sections" && state.tab !== "all") state.openSecs.add(state.tab);
+      if (state.view === "dates") {
+        const dates = filteredDates();
+        if (state.day && !dates.includes(state.day)) state.day = dates[0] || null;
+      }
+      setHash(); renderAll();
+    });
+    $$(".vt").forEach((b) => b.addEventListener("click", () => {
+      state.view = b.dataset.view; state.activeSeq = null;
+      if (state.view === "dates" && !state.day) state.day = defaultDay();
+      setHash(); renderAll();
+    }));
+  }
+
+  // ---------- shared renderers ----------
+  function legCard(leg, opts) {
+    opts = opts || {};
+    const same = leg.mode === "stay" || leg.from_code === leg.to_code;
+    const route = same ? esc(leg.from_name) : `${esc(short(leg.from_name))} → ${esc(short(leg.to_name))}`;
+    const tags = chips(C.coTravelers(leg, state.person));
+    const time = leg.start_time ? esc(leg.start_time) : "";
+    return `<details class="leg m-${esc(leg.mode)}" id="leg-${leg.seq}" data-seq="${leg.seq}"${state.activeSeq === leg.seq ? " open" : ""}>
+      <summary>
+        <span class="lic" title="${esc(leg.mode)}">${MODE_ICON[leg.mode] || "•"}</span>
+        <span class="lmain"><span class="lroute">${route}</span><span class="lsub">${opts.noDate ? "" : esc(fmtDay(leg.date)) + " · "}${time}${leg.provider ? " · " + esc(short(leg.provider, 40)) : ""}</span></span>
+        <span class="lbadges">${erBadge(leg)}${tags}</span>
+      </summary>
+      <div class="ldetail">
+        <dl>
+          <dt>Times</dt><dd>${esc(leg.start_time || "—")} → ${esc(leg.end_time || "—")}${leg.est_duration ? " · " + esc(leg.est_duration) : ""}</dd>
+          <dt>From</dt><dd>${esc(leg.from_name)}${leg.from_code ? " (" + esc(leg.from_code) + ")" : ""}</dd>
+          ${same ? "" : `<dt>To</dt><dd>${esc(leg.to_name)}${leg.to_code ? " (" + esc(leg.to_code) + ")" : ""}</dd>`}
+          <dt>Booking</dt><dd>${esc(/^included$/i.test(leg.booking_status || "") ? "EarthRiver" : leg.booking_status || "—")}</dd>
+          <dt>Cost</dt><dd>${leg.cost_est_usd ? esc(leg.cost_est_usd) + (/^\d/.test(leg.cost_est_usd) ? " USD" : "") : "—"}</dd>
+        </dl>
+        ${leg.notes ? `<p class="lnotes">${esc(leg.notes)}</p>` : ""}
+        <div class="lactions">
+          <button type="button" class="btn sm" data-map-leg="${leg.seq}">📍 Show on map</button>
+          <button type="button" class="btn sm" data-goto-day="${esc(leg.date)}">📅 Open day</button>
+          ${searchLinks(leg.to_city || leg.from_city, ["meal", "activity"])}
+        </div>
+      </div>
+    </details>`;
+  }
+  function searchLinks(city, cats) {
+    if (!city) return "";
+    return `<span class="find-links">${(cats || ["meal", "stay", "activity"]).map((c) =>
+      `<a target="_blank" rel="noopener" href="${esc(C.mapsUrl(C.SEARCH_TERMS[c], city))}" title="Google Maps: ${C.SEARCH_TERMS[c]} near ${esc(city)}">${CAT[c].icon} ${C.SEARCH_TERMS[c]}</a>`).join("")}
+      <a target="_blank" rel="noopener" href="${esc(C.searchUrl("things to do", city))}" title="Google search">🔎 Google</a></span>`;
+  }
+  function entryCard(e, opts) {
+    opts = opts || {};
+    const others = (e.people || []).filter((p) => p !== state.person);
+    const mine = canEdit() && e.owner === state.person;
+    const q = e.place ? e.place : C.SEARCH_TERMS[e.category] || e.title;
+    const time = e.start_time ? fmtTime(e.start_time) + (e.end_time ? "–" + fmtTime(e.end_time) : "") : "";
+    return `<div class="entry c-${esc(e.category)}" data-entry="${esc(e.id)}">
+      <span class="eic">${CAT[e.category].icon}</span>
+      <div class="emain">
+        <div class="etitle">${esc(e.title || CAT[e.category].label)}${e.place ? ` <span class="eplace">· ${esc(e.place)}</span>` : ""}</div>
+        <div class="esub">${opts.noDate ? "" : esc(fmtDay(e.date)) + (time ? " · " : "")}${esc(time)}${e.city ? " · " + esc(C.cityShort(e.city)) : ""}
+          ${state.person === ALL ? chips(e.people) : chips(others)}
+          ${e.shared ? "" : '<span class="badge priv">private</span>'}${e.local ? '<span class="badge local" title="Saved on this device only">device</span>' : ""}
+          ${state.person !== ALL && e.owner && e.owner !== state.person ? `<span class="by">by ${esc(e.owner)}</span>` : ""}</div>
+        ${e.notes ? `<div class="enotes">${esc(e.notes)}</div>` : ""}
+      </div>
+      <div class="eact">
+        <a target="_blank" rel="noopener" class="btn sm" href="${esc(C.mapsUrl(q, e.city))}" title="Open in Google Maps">📍</a>
+        ${e.url ? `<a target="_blank" rel="noopener" class="btn sm" href="${esc(e.url)}" title="Open link">🔗</a>` : ""}
+        ${mine ? `<button type="button" class="btn sm" data-edit="${esc(e.id)}" title="Edit">✏️</button>` : ""}
+      </div>
+    </div>`;
+  }
+  function addButtons(date, time, cats) {
+    return (cats || ADD_CATS).map((c) => `<button type="button" class="add a-${c}" data-add="${c}" data-date="${esc(date || "")}" data-time="${esc(time || "")}" title="Add ${CAT[c].label.toLowerCase()}">+ ${CAT[c].icon} ${CAT[c].label}</button>`).join("");
+  }
+
+  // ---------- Sections view ----------
+  function renderSections() {
+    const legs = vLegs(), ents = vEntries(), host = $("#content");
+    const show = (k) => state.tab === "all" || state.tab === k;
+    let html = "";
+    if (state.person === ALL) html += `<div class="banner">Showing the <b>shared trip</b> (group legs, no solo travel). Tap <b>Select Person</b> to claim yourself and see / add your own items.</div>`;
+    PHASES.forEach((ph) => {
+      if (!show(ph.key)) return;
+      const pl = legs.filter((l) => l.phase === ph.key);
+      const dates = legDates(pl);
+      const pe = ents.filter((e) => dates.includes(e.date) && phaseOfDate(e.date, legs) === ph.key);
+      const items = pl.map((l) => ({ d: l.date, h: l._h, html: legCard(l) })).concat(pe.map((e) => ({ d: e.date, h: C.parseClock(e.start_time) ?? 12, html: entryCard(e) })))
+        .sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : a.h - b.h));
+      const range = dates.length ? `${fmtDay(dates[0])} – ${fmtDay(dates[dates.length - 1])}` : "Not on your trip";
+      const keyFlights = pl.filter((l) => l.mode === "air").map((l) => `${l.from_code}→${l.to_code}`).join(" · ");
+      html += section(ph.key, ph.label, `${range}${keyFlights ? " · " + keyFlights : ""}`, `${pl.length} legs${pe.length ? " · " + pe.length + " added" : ""}`,
+        `<p class="ssub">${esc(ph.sub)}</p>${items.map((x) => x.html).join("") || '<p class="muted">Nothing here for this person.</p>'}
+         ${dates.length ? `<div class="sec-add">${canEdit() ? addButtons(dates[0], "") : claimHint()}</div>` : ""}`);
+    });
+    if (show("flights")) html += section("flights", "✈️ Flights", flightSummary(), `${vFlights().length} flights`, flightsTable());
+    const cats = [["stays", "stay"], ["dining", "meal"], ["activities", "activity"], ["notes", "note"]];
+    cats.forEach(([tab, cat]) => {
+      if (!show(tab)) return;
+      const ce = ents.filter((e) => e.category === cat).sort((a, b) => (a.date + a.start_time < b.date + b.start_time ? -1 : 1));
+      let body = "";
+      if (cat === "stay") {
+        const sl = legs.filter((l) => l.mode === "stay");
+        body += sl.length ? `<h4>From the itinerary</h4>${sl.map((l) => legCard(l)).join("")}` : "";
+        body += ce.length ? `<h4>Added</h4>` : "";
+      }
+      body += ce.map((e) => entryCard(e)).join("") || (cat === "stay" ? "" : `<p class="muted">Nothing added yet.</p>`);
+      if (cat !== "note") body += `<div class="find-block"><span class="muted">Search on Google Maps:</span> ${cityLinks(cat)}</div>`;
+      body += `<div class="sec-add">${canEdit() ? addButtons(defaultDay(), "", [cat]) : claimHint()}</div>`;
+      const label = TABS.find((t) => t[0] === tab)[1];
+      html += section(tab, label, ce.length ? ce.slice(0, 3).map((e) => e.title).join(" · ") : "Add as you plan", `${ce.length + (cat === "stay" ? legs.filter((l) => l.mode === "stay").length : 0)}`, body);
+    });
+    host.innerHTML = html;
+    $$("details.sec", host).forEach((d) => d.addEventListener("toggle", () => { if (d.open) state.openSecs.add(d.dataset.sec); else state.openSecs.delete(d.dataset.sec); }));
+  }
+  function claimHint() { return `<button type="button" class="btn sm ghost" data-act="claim">🔑 Claim yourself to add items</button>`; }
+  function section(key, title, summary, count, body) {
+    const open = state.tab === key || state.openSecs.has(key);
+    return `<details class="sec s-${key}" data-sec="${key}"${open ? " open" : ""}>
+      <summary><span class="stitle">${title}</span><span class="ssum">${esc(summary)}</span><span class="scount">${esc(count)}</span></summary>
+      <div class="sbody">${body}</div></details>`;
+  }
+  function cityLinks(cat) {
+    const cities = [];
+    vLegs().forEach((l) => [l.from_city, l.to_city].forEach((c) => { if (c && !cities.includes(c) && !/Los Angeles|Trevelin|Paso/.test(c)) cities.push(c); }));
+    return cities.map((c) => `<a class="clink" target="_blank" rel="noopener" href="${esc(C.mapsUrl(C.SEARCH_TERMS[cat], c))}">${CAT[cat].icon} ${esc(C.cityShort(c))}</a>`).join("");
+  }
+  function flightSummary() { return vFlights().map((f) => f.route.replace(/\s*\(.*\)/, "")).join(" · ") || "No flights"; }
+  function flightsTable() {
+    const rows = vFlights();
+    if (!rows.length) return '<p class="muted">No flights for this person.</p>';
+    return `<div class="tbl-wrap"><table class="ftbl"><thead><tr><th>Route</th><th>When</th><th>Flight</th><th>Status</th></tr></thead><tbody>
+      ${rows.map((r) => `<tr data-legs="${r.legs.join(",")}" tabindex="0" title="Show on map">
+        <td data-l="Route"><b>${esc(r.route)}</b></td><td data-l="When">${esc(r.date)}<br><small>${esc(r.time)}</small></td>
+        <td data-l="Flight">${esc(r.carrier)}${state.person !== ALL && r.notes ? `<br><small class="muted">${esc(r.notes)}</small>` : ""}</td>
+        <td data-l="Status"><span class="badge ${r.included ? "er" : r.booked ? "booked" : "to-book"}">${esc(r.included ? "EarthRiver" : r.status || "")}</span> ${chips(C.coTravelers(r, state.person))}</td></tr>`).join("")}
+      </tbody></table></div>`;
+  }
+
+  // ---------- Date view ----------
+  function filteredDates() {
+    const legs = vLegs(), ents = vEntries();
+    let dates = C.tripDates(legs, ents);
+    if (PHASES.some((p) => p.key === state.tab)) dates = dates.filter((d) => phaseOfDate(d, legs) === state.tab);
+    return dates;
+  }
+  function defaultDay() {
+    const ds = C.tripDates(vLegs(), vEntries());
+    const today = new Date().toISOString().slice(0, 10);
+    return ds.includes(today) ? today : ds[0] || "2027-02-04";
+  }
+  function renderDates() {
+    const legs = vLegs(), ents = vEntries(), host = $("#content");
+    const all = C.tripDates(legs, ents);
+    const dates = filteredDates();
+    if (!state.day || !all.includes(state.day)) state.day = dates[0] || all[0] || null;
+    const catFilter = TAB_CAT[state.tab];
+    if (!all.length) { host.innerHTML = '<p class="muted">No days for this person yet.</p>'; return; }
+    // calendar grid: weeks Sun–Sat
+    const first = dObj(all[0]), last = dObj(all[all.length - 1]);
+    const start = C.addDays(all[0], -first.getUTCDay()), end = C.addDays(all[all.length - 1], 6 - last.getUTCDay());
+    const cells = C.dateRange(start, end).map((d) => {
+      const inTrip = all.includes(d), inF = dates.includes(d);
+      if (!inTrip) return `<div class="cal-cell out"><span class="cd">${dObj(d).getUTCDate()}</span></div>`;
+      const its = C.dayItems(d, legs, ents);
+      const icons = [...new Set(its.filter((x) => x.kind === "leg").map((x) => MODE_ICON[x.leg.mode] || ""))].join("");
+      const ne = its.filter((x) => x.kind === "entry").length;
+      const loc = C.cityShort(C.locationAt(legs, d, 21).city);
+      const ph = phaseOfDate(d, legs);
+      return `<button type="button" class="cal-cell ph-${ph}${d === state.day ? " sel" : ""}${inF ? "" : " dim"}" data-day="${d}" aria-pressed="${d === state.day}">
+        <span class="cd">${dObj(d).getUTCDate()}</span><span class="cloc">${esc(loc)}</span><span class="cic">${icons}</span>${ne ? `<span class="cdot">${ne}</span>` : ""}</button>`;
+    }).join("");
+    const head = DOW.map((d) => `<div class="cal-h">${d}</div>`).join("");
+    host.innerHTML = `${state.person === ALL ? `<div class="banner">Shared trip days. Claim yourself (top-left) to see your solo legs and add meals, stays and activities.</div>` : ""}
+      <div class="cal"><div class="cal-title">${MON[first.getUTCMonth()]} ${first.getUTCFullYear()}</div><div class="cal-grid">${head}${cells}</div></div>
+      <div id="day-detail">${dayDetail(state.day, legs, ents, catFilter)}</div>`;
+  }
+  function dayDetail(date, legs, ents, catFilter) {
+    if (!date) return "";
+    const all = C.tripDates(legs, ents), i = all.indexOf(date);
+    const prev = all[i - 1], next = all[i + 1];
+    let items = C.dayItems(date, legs, ents);
+    if (catFilter && catFilter !== "flight") items = items.filter((x) => x.kind === "entry" ? x.entry.category === catFilter : (catFilter === "stay" ? x.leg.mode === "stay" : false));
+    if (catFilter === "flight") items = items.filter((x) => x.kind !== "entry" ? x.leg.mode === "air" || x.leg.mode === "charter" : x.entry.category === "flight");
+    const cities = C.citiesOn(legs, date).map(C.cityShort).filter((c, k, a) => c && a.indexOf(c) === k);
+    const noonLoc = C.locationAt(legs, date, 12).city;
+    const minH = Math.min(6, ...items.map((x) => Math.floor(x.h)));
+    let rows = "";
+    let lastCity = null;
+    for (let h = minH; h <= 23; h++) {
+      const here = items.filter((x) => Math.floor(x.h) === h);
+      const loc = C.locationAt(legs, date, h + 0.5);
+      const city = loc.city;
+      const t = String(h).padStart(2, "0") + ":00";
+      const cityLabel = C.cityShort(city) !== lastCity ? `<span class="hcity${loc.transit ? " transit" : ""}">📍 ${loc.transit ? "→ " : ""}${esc(C.cityShort(city))}</span>` : "";
+      lastCity = C.cityShort(city);
+      rows += `<div class="hr${here.length ? " has" : ""}${h >= 6 && h < 22 ? "" : " night"}" data-h="${h}">
+        <div class="hl">${fmtHour(h)}</div>
+        <div class="hitems">${cityLabel}${here.map((x) => slotItem(x)).join("")}</div>
+        <div class="hadd">${canEdit() ? addButtons(date, t, ["meal", "stay", "activity"]).replace(/ (Meal|Stay|Activity)</g, "<") : ""}
+          <span class="hfind">${city ? ["meal", "stay", "activity"].map((c) => `<a target="_blank" rel="noopener" href="${esc(C.mapsUrl(C.SEARCH_TERMS[c], city))}" title="Google Maps: ${C.SEARCH_TERMS[c]} near ${esc(city)}">🔍${CAT[c].icon}</a>`).join("") : ""}</span></div>
+      </div>`;
+    }
+    return `<div class="day">
+      <div class="day-head">
+        <button type="button" class="btn sm" data-day="${prev || ""}" ${prev ? "" : "disabled"} aria-label="Previous day">‹</button>
+        <div class="dh-main"><h2>${esc(fmtDay(date, true))}</h2><div class="dh-route">${cities.map(esc).join(" → ")}</div></div>
+        <button type="button" class="btn sm" data-day="${next || ""}" ${next ? "" : "disabled"} aria-label="Next day">›</button>
+      </div>
+      <div class="day-tools">
+        ${canEdit() ? `<div class="day-add">${addButtons(date, "")}</div>` : claimHint()}
+        <div class="day-find"><span class="muted">Near ${esc(C.cityShort(noonLoc))}:</span> ${searchLinks(noonLoc, ["meal", "stay", "activity"])}</div>
+      </div>
+      <div class="hours">${rows}</div>
+    </div>`;
+  }
+  function slotItem(x) {
+    if (x.kind === "entry") return entryCard(x.entry, { noDate: true });
+    const l = x.leg;
+    if (x.kind === "arrive") return `<div class="slot-leg ghost" data-map-leg="${l.seq}">🛬 Arrive ${esc(l.to_name)} <small>${esc(l.end_time)}</small> <span class="lbadges">${erBadge(l)}${chips(C.coTravelers(l, state.person))}</span></div>`;
+    if (x.kind === "checkout") return `<div class="slot-leg ghost" data-map-leg="${l.seq}">🧳 Check out ${esc(l.from_name)} <small>${esc(l.end_time)}</small></div>`;
+    return legCard(l, { noDate: true });
+  }
+
+  // ---------- glance panel ----------
+  function renderGlance() {
+    const legs = vLegs(), fl = vFlights(), ents = vEntries();
+    const dates = C.tripDates(legs, ents);
+    const mates = [...new Set(legs.flatMap((l) => C.coTravelers(l, state.person)))];
+    const st = state.store;
+    $("#glance").innerHTML = `
+      <div class="g-who"><b>${state.person === ALL ? "👥 All — shared trip" : "👤 " + esc(state.person)}</b>
+        <span class="muted">${dates.length ? esc(fmtDay(dates[0])) + " – " + esc(fmtDay(dates[dates.length - 1])) : ""} · ${legs.length} legs · ${ents.length} added</span></div>
+      ${mates.length ? `<div class="g-mates"><span class="muted">${state.person === ALL ? "Travelers" : "With"}:</span> ${chips(mates)}</div>` : ""}
+      <h3>Flights</h3>
+      <ul class="g-fl">${fl.map((f) => `<li data-legs="${f.legs.join(",")}" tabindex="0"><b>${esc(f.route.replace(/\s*\(.*\)/, ""))}</b> <span>${esc(f.date.replace(/, 2027/, ""))}</span><small>${esc(f.carrier)} · ${esc(f.time)}</small></li>`).join("") || '<li class="muted">None</li>'}</ul>
+      <div class="g-store ${st.mode}">${st.mode === "nocodb" ? "🟢" : "⚪"} ${esc(st.note)}</div>`;
+    const ss = $("#store-status");
+    ss.textContent = st.mode === "nocodb" ? "● Synced" : "○ Not connected";
+    ss.className = "store-status " + st.mode;
+    ss.title = st.note;
+  }
+
+  // ---------- entry dialog ----------
+  let editing = null;
+  function openEntry(entry, preset) {
+    if (!canEdit()) return openClaim();
+    preset = preset || {};
+    editing = entry ? Object.assign({}, entry) : null;
+    const f = $("#entry-form");
+    const e = entry || C.normalizeEntry({ owner: state.person, category: preset.category || "meal", date: preset.date || state.day || defaultDay(), start_time: preset.time || "", shared: true });
+    if (!entry && !preset.time) e.start_time = { meal: "20:00", stay: "15:00", activity: "10:00", note: "" }[e.category] || "";
+    $("#entry-title").textContent = entry ? "Edit" : "Add to " + fmtDay(e.date);
+    $("#cat-pick").innerHTML = ["meal", "stay", "activity", "flight", "note"].map((c) => `<label class="cp"><input type="radio" name="category" value="${c}"${e.category === c ? " checked" : ""}/><span>${CAT[c].icon} ${CAT[c].label}</span></label>`).join("");
+    ["title", "place", "date", "city", "start_time", "end_time", "url", "notes"].forEach((k) => { f.elements[k].value = e[k] || ""; });
+    f.elements.shared.checked = entry ? !!e.shared : true;
+    if (!e.city) f.elements.city.value = autoCity(e.date, e.start_time);
+    $("#who-boxes").innerHTML = C.TRAVELERS.filter((p) => p === state.person || state.claimed.includes(p) || tripMates().includes(p) || (e.people || []).includes(p))
+      .map((p) => `<label class="chk inl"><input type="checkbox" name="who" value="${esc(p)}"${(e.people || [state.person]).includes(p) ? " checked" : ""}${p === state.person ? " disabled" : ""}/> ${esc(p)}</label>`).join("");
+    $("#entry-del").hidden = !entry;
+    $("#entry-err").textContent = "";
+    updateFind();
+    $("#entry-dlg").showModal();
+    setTimeout(() => f.elements.title.focus(), 30);
+  }
+  function tripMates() { return [...new Set(vLegs().flatMap((l) => C.realPeople(l)))]; }
+  function autoCity(date, time) { const h = C.parseClock(time); return C.locationAt(vLegs(), date, h == null ? 12 : h).city || ""; }
+  function updateFind() {
+    const f = $("#entry-form");
+    const cat = (f.querySelector("input[name=category]:checked") || {}).value || "meal";
+    const city = f.elements.city.value || autoCity(f.elements.date.value, f.elements.start_time.value);
+    const term = f.elements.place.value || C.SEARCH_TERMS[cat] || "";
+    $("#entry-find").innerHTML = city || term ? `<span class="muted">Find:</span>
+      <a target="_blank" rel="noopener" href="${esc(C.mapsUrl(term || "things to do", city))}">📍 Google Maps: ${esc(term || "things to do")}${city ? " near " + esc(C.cityShort(city)) : ""}</a>
+      <a target="_blank" rel="noopener" href="${esc(C.searchUrl(term || "things to do", city))}">🔎 Google</a>` : "";
+  }
+  function wireEntry() {
+    const f = $("#entry-form");
+    f.addEventListener("input", (ev) => {
+      if (ev.target.name === "date" || ev.target.name === "start_time") { if (!editing || !editing.city) f.elements.city.value = autoCity(f.elements.date.value, f.elements.start_time.value); }
+      updateFind();
+    });
+    f.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const base = editing || C.normalizeEntry({ owner: state.person });
+      const people = [state.person].concat($$("input[name=who]:checked", f).map((x) => x.value).filter((p) => p !== state.person));
+      const e = C.normalizeEntry(Object.assign({}, base, {
+        entry_id: base.id, nc_id: base.nc_id, local: base.local, owner: base.owner || state.person, people,
+        category: (f.querySelector("input[name=category]:checked") || {}).value || "note",
+        title: f.elements.title.value.trim(), place: f.elements.place.value.trim(), date: f.elements.date.value,
+        city: f.elements.city.value.trim(), start_time: f.elements.start_time.value, end_time: f.elements.end_time.value,
+        url: f.elements.url.value.trim(), notes: f.elements.notes.value.trim(), shared: f.elements.shared.checked,
+      }));
+      e.nc_id = base.nc_id; e.local = base.local; e.created_at = base.created_at;
+      if (!e.title) { $("#entry-err").textContent = "Add a title."; return; }
+      try { await Store.upsert(e); $("#entry-dlg").close(); if (state.view === "dates") state.day = e.date; renderAll(); }
+      catch (x) { $("#entry-err").textContent = x.message + " — try again."; }
+    });
+    $("#entry-del").addEventListener("click", async () => {
+      if (!editing || !confirm("Delete this item?")) return;
+      try { await Store.remove(editing); $("#entry-dlg").close(); renderAll(); } catch (x) { $("#entry-err").textContent = x.message; }
     });
   }
 
-  function fmtDate(iso) {
-    if (!iso) return "";
-    const [y, m, d] = iso.split("-");
-    return `${m}/${d}`;
+  // ---------- delegated content clicks ----------
+  function wireContent() {
+    document.addEventListener("click", (e) => {
+      const t = e.target;
+      const add = t.closest("[data-add]");
+      if (add) { e.preventDefault(); return openEntry(null, { category: add.dataset.add, date: add.dataset.date, time: add.dataset.time }); }
+      const ed = t.closest("[data-edit]");
+      if (ed) { const en = state.entries.find((x) => x.id === ed.dataset.edit); if (en) openEntry(en); return; }
+      if (t.closest("[data-act=claim]") && !t.closest("#person-menu")) return openClaim();
+      const day = t.closest("[data-day]");
+      if (day && day.dataset.day) { state.day = day.dataset.day; state.view = "dates"; setHash(); renderAll(); if (window.innerWidth < 900) $("#day-detail") && $("#day-detail").scrollIntoView({ block: "start" }); return; }
+      const gd = t.closest("[data-goto-day]");
+      if (gd) { state.view = "dates"; state.day = gd.dataset.gotoDay; setHash(); renderAll(); window.scrollTo({ top: 0 }); return; }
+      const ml = t.closest("[data-map-leg]");
+      if (ml) { focusMapOnLeg(+ml.dataset.mapLeg); return; }
+      const tr = t.closest("[data-legs]");
+      if (tr) { focusMapOnLeg(+tr.dataset.legs.split(",")[0]); return; }
+    });
+    document.addEventListener("toggle", (e) => {
+      const d = e.target;
+      if (d.matches && d.matches("details.leg") && d.open) focusMapOnLeg(+d.dataset.seq);
+    }, true);
   }
 
-  function erBadge(v) {
-    const k = (v || "no").toLowerCase();
-    const label = k === "yes" ? "EarthRiver" : k === "partial" ? "EarthRiver (partial)" : "On your own";
-    return `<span class="badge ${k}">${label}</span>`;
+  // ---------- layout: resizer + mobile map toggle ----------
+  function syncTopH() {
+    const tb = $(".topbar");
+    if (tb && window.innerWidth > 900) document.documentElement.style.setProperty("--top-h", tb.offsetHeight + "px");
+    else document.documentElement.style.removeProperty("--top-h");
+  }
+  function initResizer() {
+    syncTopH(); window.addEventListener("resize", syncTopH);
+    const board = $("#board"), r = $("#resizer");
+    const max = () => Math.max(320, window.innerWidth - 480);
+    const saved = parseInt(localStorage.getItem(LS.sideW) || "", 10);
+    if (saved && saved >= 320 && saved <= max()) board.style.setProperty("--side-w", saved + "px");
+    const set = (w) => { w = Math.max(320, Math.min(max(), w)); board.style.setProperty("--side-w", w + "px"); localStorage.setItem(LS.sideW, String(Math.round(w))); resizeMap(); };
+    r.addEventListener("pointerdown", (e) => {
+      e.preventDefault(); r.setPointerCapture(e.pointerId); board.classList.add("resizing");
+      const mv = (ev) => set(window.innerWidth - ev.clientX - 8);
+      const up = () => { board.classList.remove("resizing"); r.removeEventListener("pointermove", mv); r.removeEventListener("pointerup", up); };
+      r.addEventListener("pointermove", mv); r.addEventListener("pointerup", up);
+    });
+    r.addEventListener("keydown", (e) => { const cur = $("#side").getBoundingClientRect().width; if (e.key === "ArrowLeft") set(cur + 40); else if (e.key === "ArrowRight") set(cur - 40); });
+    r.addEventListener("dblclick", () => { localStorage.removeItem(LS.sideW); board.style.removeProperty("--side-w"); resizeMap(); });
+    const mt = $("#map-toggle");
+    const setOpen = (o) => { $("#map-card").classList.toggle("collapsed", !o); mt.setAttribute("aria-expanded", o); localStorage.setItem(LS.map, o ? "1" : "0"); setTimeout(resizeMap, 50); };
+    setOpen(localStorage.getItem(LS.map) !== "0");
+    mt.addEventListener("click", () => setOpen($("#map-card").classList.contains("collapsed")));
   }
 
-  function phaseBadge(phase) {
-    const labels = { pre: "Pre", "earth-river": "ER trip", post: "Post", home: "Home" };
-    return `<span class="badge phase-${phase || ""}">${labels[phase] || phase || ""}</span>`;
+  // ---------- render all ----------
+  function renderAll() {
+    renderPerson(); renderTabs();
+    document.body.dataset.view = state.view;
+    try { if (state.view === "dates") renderDates(); else renderSections(); }
+    catch (e) { console.error(e); $("#content").innerHTML = `<p class="err">Render error: ${esc(e.message)}</p>`; }
+    renderGlance();
+    refreshMap();
+  }
+  function mapLegs() {
+    const legs = vLegs();
+    if (state.view === "dates" && state.day) { const d = legs.filter((l) => l.date === state.day || l._endDate === state.day); if (d.length) return d; return legs.filter((l) => l.date <= state.day).slice(-1); }
+    if (PHASES.some((p) => p.key === state.tab)) return legs.filter((l) => l.phase === state.tab);
+    if (state.tab === "flights") return legs.filter((l) => l.mode === "air" || l.mode === "charter");
+    return legs;
   }
 
-  function filteredLegs() {
-    if (state.filter === "all") return state.legs.slice();
-    if (CATEGORIES[state.filter]) return [];
-    if (state.filter === "flights") {
-      const s = new Set((state.flights.rows || []).flatMap((r) => r.legs));
-      return state.legs.filter((l) => s.has(l.seq));
-    }
-    return state.legs.filter((l) => l.phase === state.filter);
-  }
-
+  // ---------- map (Mapbox / Google), reused from the two-pane version ----------
   function buildPoints(legs) {
-    const pts = [];
-    const seen = new Map();
+    const pts = [], seen = new Map();
     function add(name, code, lat, lng, seq) {
       if (lat == null || lng == null || Number.isNaN(+lat)) return;
       const key = `${(+lat).toFixed(4)},${(+lng).toFixed(4)}`;
-      if (seen.has(key)) {
-        seen.get(key).seqs.push(seq);
-        return;
-      }
-      const p = { name, code, lat: +lat, lng: +lng, seqs: [seq], markerNum: pts.length + 1 };
-      seen.set(key, p);
-      pts.push(p);
+      if (seen.has(key)) { seen.get(key).seqs.push(seq); return; }
+      const p = { name, code, lat: +lat, lng: +lng, seqs: [seq], n: pts.length + 1 };
+      seen.set(key, p); pts.push(p);
     }
-    for (const leg of legs) {
-      add(leg.from_name, leg.from_code, leg.from_lat, leg.from_lng, leg.seq);
-      if (leg.mode !== "stay") {
-        add(leg.to_name, leg.to_code, leg.to_lat, leg.to_lng, leg.seq);
-      }
-    }
+    legs.forEach((l) => { add(l.from_name, l.from_code, l.from_lat, l.from_lng, l.seq); if (l.mode !== "stay") add(l.to_name, l.to_code, l.to_lat, l.to_lng, l.seq); });
     return pts;
   }
-
-  function escapeHtml(s) {
-    return String(s)
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
-  }
-
-  function shortName(n) {
-    if (!n) return "";
-    return n.length > 36 ? n.slice(0, 34) + "…" : n;
-  }
-
-  function shareUrl() {
-    const u = new URL(window.location.href);
-    if (state.activeSeq) u.hash = "leg-" + state.activeSeq;
-    else u.hash = state.filter === "all" ? "all" : state.filter;
-    return u.toString();
-  }
-
-  function setHashFromState(replace) {
-    let hash;
-    if (state.filter === "flights") hash = "flights";
-    else if (state.activeSeq) hash = "leg-" + state.activeSeq;
-    else hash = state.filter === "all" ? "all" : state.filter;
-    const next = "#" + hash;
-    if (window.location.hash === next) return;
-    if (replace) history.replaceState(null, "", next);
-    else history.pushState(null, "", next);
-  }
-
-  function parseHash() {
-    const raw = (window.location.hash || "").replace(/^#/, "").trim().toLowerCase();
-    if (!raw || raw === "all") return { filter: "all", leg: null };
-    if (PHASE_FILTERS.has(raw) && raw !== "all") return { filter: raw, leg: null };
-    const m = raw.match(/^leg-(\d+)$/);
-    if (m) {
-      const seq = +m[1];
-      const leg = state.legs.find((l) => l.seq === seq);
-      return { filter: leg ? leg.phase : "all", leg: seq };
-    }
-    return { filter: "all", leg: null };
-  }
-
-  function applyHash(opts) {
-    opts = opts || {};
-    if (!state.legs.length) return;
-    const parsed = parseHash();
-    state.filter = parsed.filter;
-    state.activeSeq = parsed.leg;
-    syncChips();
-    renderList();
-    refreshMap();
-    if (parsed.leg) {
-      selectLeg(parsed.leg, { fromList: false, skipHash: true, scroll: opts.scroll !== false });
-    }
-  }
-
-  function syncChips() {
-    document.querySelectorAll(".chip[data-filter]").forEach((chip) => {
-      const on = chip.dataset.filter === state.filter;
-      chip.classList.toggle("on", on);
-      chip.setAttribute("aria-selected", on ? "true" : "false");
-    });
-  }
-
-  function setFilter(filter, opts) {
-    opts = opts || {};
-    if (!PHASE_FILTERS.has(filter)) filter = "all";
-    state.filter = filter;
-    if (!opts.keepLeg) state.activeSeq = null;
-    syncChips();
-    renderList();
-    refreshMap();
-    if (!opts.skipHash) setHashFromState(!!opts.replace);
-  }
-
-  function renderList() {
-    const host = $("#leg-list");
-    const legs = filteredLegs();
-    const label = PHASE_LABEL[state.filter] || state.filter;
-    $("#status").textContent =
-      `${legs.length} of ${state.legs.length} legs · ${label} · home LAX`;
-
-    if (CATEGORIES[state.filter]) {
-      const c = CATEGORIES[state.filter];
-      $("#status").textContent = `0 ${c.label.toLowerCase()} yet · ${c.label}`;
-      host.innerHTML = `<div class="empty-cat"><h2>${c.label}</h2><p>Nothing added yet.</p><p class="fields">Each card will show: ${c.fields}</p></div>`;
-      return;
-    }
-    host.innerHTML = (state.filter === "flights" ? flightsTableHtml() : "") + legs.map((leg) => {
-      const icon = MODE_ICON[leg.mode] || "•";
-      const same = leg.from_code === leg.to_code && leg.mode === "stay";
-      const route = same
-        ? escapeHtml(leg.from_name)
-        : `${escapeHtml(shortName(leg.from_name))} → ${escapeHtml(shortName(leg.to_name))}`;
-      const codes = same
-        ? escapeHtml(leg.from_code || "")
-        : `${escapeHtml(leg.from_code || "")} → ${escapeHtml(leg.to_code || "")}`;
-      return `
-        <article class="leg" data-seq="${leg.seq}" id="leg-${leg.seq}">
-          <div class="leg-summary" role="button" tabindex="0" aria-expanded="false">
-            <div class="seq">${leg.seq}</div>
-            <div class="date">${fmtDate(leg.date)}<br>${escapeHtml(leg.day || "")}</div>
-            <div class="mode-icon" title="${escapeHtml(leg.mode)}">${icon}</div>
-            <div class="route">${route}<span class="codes">${codes}</span></div>
-            <div class="meta-right">
-              ${state.filter === "flights" ? (leg.earth_river_included === "yes" ? '<span class="badge er-incl">EarthRiver</span>' : /^Booked/i.test(leg.booking_status || "") ? '<span class="badge booked">Booked</span>' : '<span class="badge to-book">You book</span>') : erBadge(leg.earth_river_included)} ${leg.earth_river_included === "yes" ? "" : peopleChips(leg.people)}
-              <span>${escapeHtml(leg.est_duration || "")}</span>
-            </div>
-          </div>
-          <div class="leg-details">
-            <dl>
-              <dt>Phase</dt><dd>${phaseBadge(leg.phase)} ${escapeHtml(PHASE_LABEL[leg.phase] || leg.phase || "")}</dd>
-              <dt>Mode</dt><dd>${escapeHtml(leg.mode)} · ${escapeHtml(leg.provider || "")}</dd>
-              <dt>Times</dt><dd>${escapeHtml(leg.start_time || "—")} → ${escapeHtml(leg.end_time || "—")}</dd>
-              <dt>Distance</dt><dd>${leg.distance_km != null && leg.distance_km !== "" ? escapeHtml(String(leg.distance_km)) + " km" : "—"}</dd>
-              <dt>Cost (est.)</dt><dd>${leg.cost_est_usd != null && leg.cost_est_usd !== "" ? "$" + escapeHtml(String(leg.cost_est_usd)) + " USD" : "—"} · ${escapeHtml(leg.confidence || "")}</dd>
-              <dt>Booking</dt><dd>${escapeHtml(/^included$/i.test(leg.booking_status || "") ? "EarthRiver" : (leg.booking_status || ""))}</dd>
-              <dt>From</dt><dd>${escapeHtml(leg.from_name)} (${escapeHtml(leg.from_code || "")})</dd>
-              <dt>To</dt><dd>${escapeHtml(leg.to_name)} (${escapeHtml(leg.to_code || "")})</dd>
-            </dl>
-            <div class="notes">${escapeHtml(leg.notes || "")}</div>
-            <div class="source">Source: ${escapeHtml(leg.source || "")}</div>
-          </div>
-        </article>`;
-    }).join("");
-
-    host.querySelectorAll("tr[data-legs]").forEach((tr) => {
-      const go = () => {
-        host.querySelectorAll("tr.on").forEach((x) => x.classList.remove("on"));
-        tr.classList.add("on");
-        selectLeg(+tr.dataset.legs.split(",")[0], { fromList: true });
-      };
-      tr.addEventListener("click", go);
-      tr.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
-    });
-    host.querySelectorAll(".leg-summary").forEach((el) => {
-      const activate = () => {
-        const seq = +el.closest(".leg").dataset.seq;
-        selectLeg(seq, { fromList: true });
-      };
-      el.addEventListener("click", activate);
-      el.addEventListener("keydown", (e) => {
-        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); activate(); }
-      });
-    });
-
-    if (state.activeSeq) {
-      const el = document.getElementById("leg-" + state.activeSeq);
-      if (el) {
-        el.classList.add("active", "open");
-        const sum = el.querySelector(".leg-summary");
-        if (sum) sum.setAttribute("aria-expanded", "true");
-      }
-    }
-  }
-
-  function initResizer() {
-    const app = document.querySelector(".app"), r = $("#resizer");
-    if (!app || !r) return;
-    const saved = parseInt(localStorage.getItem("listW") || "", 10);
-    if (saved && saved >= 300 && saved <= window.innerWidth - 240) app.style.setProperty("--list-w", saved + "px");
-    const set = (w) => {
-      w = Math.max(300, Math.min(window.innerWidth - 240, w));
-      app.style.setProperty("--list-w", w + "px");
-      localStorage.setItem("listW", String(Math.round(w)));
-      resizeMap();
-    };
-    r.addEventListener("pointerdown", (e) => {
-      e.preventDefault(); r.setPointerCapture(e.pointerId); app.classList.add("resizing");
-      const mv = (ev) => set(ev.clientX);
-      const up = () => { app.classList.remove("resizing"); r.removeEventListener("pointermove", mv); r.removeEventListener("pointerup", up); };
-      r.addEventListener("pointermove", mv); r.addEventListener("pointerup", up);
-    });
-    r.addEventListener("keydown", (e) => {
-      const cur = document.querySelector(".list-pane").getBoundingClientRect().width;
-      if (e.key === "ArrowLeft") set(cur - 40); else if (e.key === "ArrowRight") set(cur + 40);
-    });
-    r.addEventListener("dblclick", () => { localStorage.removeItem("listW"); app.style.removeProperty("--list-w"); resizeMap(); });
-  }
-
-  function resizeMap() {
-    try {
-      if (state.mapbox.map) state.mapbox.map.resize();
-      if (state.google.map && window.google) google.maps.event.trigger(state.google.map, "resize");
-    } catch (e) {}
-  }
-
-  function flightsTableHtml() {
-    const f = state.flights || {};
-    const rows = (f.rows || []).map((r) => `
-      <tr data-legs="${r.legs.join(",")}" tabindex="0" title="Show on map">
-        <td data-l="#">${escapeHtml(r.id)}</td><td data-l="Route"><strong>${escapeHtml(r.route)}</strong></td>
-        <td data-l="Date">${escapeHtml(r.date)}</td><td data-l="Time">${escapeHtml(r.time)}</td>
-        <td data-l="Carrier">${escapeHtml(r.carrier)}</td><td data-l="Est. fare">${escapeHtml(r.est_fare)}</td>
-        <td data-l="Notes">${escapeHtml(r.notes)}</td><td data-l="Status"><span class="badge ${r.included ? "er-incl" : r.booked ? "booked" : "to-book"}">${escapeHtml(r.status || (r.included ? "EarthRiver" : "You book"))}</span> ${r.included ? "" : peopleChips(r.people)}</td>
-      </tr>`).join("");
-    const foot = (f.footnotes || []).map((x) => `<li>${escapeHtml(x)}</li>`).join("");
-    return `<section class="flights" id="flights-table"><h2>Flights</h2>
-      <div class="tbl-wrap"><table class="flights-tbl"><thead><tr><th>#</th><th>Route</th><th>Date</th><th>Time</th><th>Carrier</th><th>Est. fare</th><th>Booking notes</th><th>Status</th></tr></thead>
-      <tbody>${rows}</tbody></table></div><ul class="foot">${foot}</ul></section>`;
-  }
-
-  function selectLeg(seq, opts) {
-    opts = opts || {};
-    const leg = state.legs.find((l) => l.seq === seq);
-    if (!leg) return;
-    // If leg is outside current filter, switch filter to its phase
-    if (state.filter !== "all" && state.filter !== "flights" && leg.phase !== state.filter) {
-      state.filter = leg.phase;
-      syncChips();
-      renderList();
-      refreshMap();
-    }
-    state.activeSeq = seq;
-    document.querySelectorAll(".leg").forEach((el) => {
-      const on = +el.dataset.seq === seq;
-      el.classList.toggle("active", on);
-      el.classList.toggle("open", on);
-      const sum = el.querySelector(".leg-summary");
-      if (sum) sum.setAttribute("aria-expanded", on ? "true" : "false");
-    });
-    const node = document.getElementById("leg-" + seq);
-    if (node && opts.scroll !== false) {
-      node.scrollIntoView({ behavior: "smooth", block: "nearest" });
-    }
-    if (!opts.skipHash) setHashFromState(false);
-    try { focusMapOnLeg(seq); } catch (e) { console.warn("map focus failed", e); }
-  }
-
   function lineStyle(mode) {
     const color = MODE_COLOR[mode] || "#8899aa";
     if (mode === "air" || mode === "charter") return { color, dashed: true, width: 2.5 };
-    if (mode === "ferry") return { color, dashed: false, width: 3, ferry: true };
-    if (mode === "walk") return { color, dashed: true, width: 3, walk: true };
+    if (mode === "ferry") return { color, ferry: true, width: 3 };
+    if (mode === "walk") return { color, dashed: true, width: 3 };
     if (mode === "stay") return null;
-    return { color, dashed: false, width: 3 };
+    return { color, width: 3 };
   }
-
-  function showFallback(msg) {
-    const el = $("#map-fallback");
-    el.classList.add("visible");
-    el.querySelector(".msg").innerHTML = msg;
-    state.provider = null;
+  function showFallback(msg) { const el = $("#map-fallback"); el.classList.add("visible"); el.querySelector(".msg").innerHTML = msg; state.provider = null; }
+  function hideFallback() { $("#map-fallback").classList.remove("visible"); }
+  function resizeMap() { try { if (state.mapbox.map) state.mapbox.map.resize(); if (state.google.map && window.google) google.maps.event.trigger(state.google.map, "resize"); } catch (e) {} }
+  function onMarker(seq) {
+    const leg = state.legs.find((l) => l.seq === seq);
+    if (!leg) return;
+    if (state.view === "dates") { state.day = leg.date; setHash(); renderAll(); }
+    else { state.activeSeq = seq; state.openSecs.add(leg.phase); renderAll(); const el = document.getElementById("leg-" + seq); if (el) { el.open = true; el.scrollIntoView({ behavior: "smooth", block: "center" }); } }
   }
-
-  function hideFallback() {
-    $("#map-fallback").classList.remove("visible");
-  }
-
-  function clearMapboxOverlays() {
-    const map = state.mapbox.map;
-    if (!map) return;
-    state.mapbox.markers.forEach((m) => m.remove());
-    state.mapbox.markers = [];
-    ["routes-solid", "routes-dashed", "routes-ferry"].forEach((id) => {
-      if (map.getLayer(id)) map.removeLayer(id);
-    });
-    if (map.getSource("routes")) map.removeSource("routes");
-  }
-
-  function clearGoogleOverlays() {
-    state.google.markers.forEach((m) => m.setMap(null));
-    state.google.polylines.forEach((p) => p.setMap(null));
-    state.google.markers = [];
-    state.google.polylines = [];
-    if (state.google.info) { state.google.info.close(); state.google.info = null; }
-  }
-
-  function fitPointsMapbox(points) {
-    const map = state.mapbox.map;
-    if (!map || !points.length) return;
-    if (points.length === 1) {
-      map.flyTo({ center: [points[0].lng, points[0].lat], zoom: 8, essential: true });
-      return;
-    }
-    const b = new mapboxgl.LngLatBounds();
-    points.forEach((p) => b.extend([p.lng, p.lat]));
-    map.fitBounds(b, { padding: 56, maxZoom: state.filter === "all" ? 5.5 : 8, duration: 700 });
-  }
-
-  function fitPointsGoogle(points) {
-    const map = state.google.map;
-    if (!map || !points.length) return;
-    if (points.length === 1) {
-      map.panTo({ lat: points[0].lat, lng: points[0].lng });
-      map.setZoom(8);
-      return;
-    }
-    const bounds = new google.maps.LatLngBounds();
-    points.forEach((p) => bounds.extend({ lat: p.lat, lng: p.lng }));
-    map.fitBounds(bounds, 56);
-  }
-
   function paintMapbox(legs) {
-    const map = state.mapbox.map;
-    if (!map || !map.isStyleLoaded()) return;
-    clearMapboxOverlays();
-    const points = buildPoints(legs);
-    points.forEach((p) => {
-      const el = document.createElement("div");
-      el.className = "mb-marker";
-      el.style.cssText = "width:26px;height:26px;border-radius:50%;background:#3d9cf0;color:#041018;font:700 11px/26px system-ui;text-align:center;border:2px solid #fff;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.4)";
-      el.textContent = String(p.markerNum);
-      el.title = p.name;
-      el.addEventListener("click", () => selectLeg(p.seqs[0]));
-      const marker = new mapboxgl.Marker({ element: el })
-        .setLngLat([p.lng, p.lat])
-        .setPopup(new mapboxgl.Popup({ offset: 16 }).setHTML(
-          `<strong>${escapeHtml(p.name)}</strong><br>${escapeHtml(p.code)} · legs ${p.seqs.join(", ")}`
-        ))
-        .addTo(map);
-      state.mapbox.markers.push(marker);
+    const map = state.mapbox.map; if (!map || !map.isStyleLoaded()) return;
+    state.mapbox.markers.forEach((m) => m.remove()); state.mapbox.markers = [];
+    ["routes-solid", "routes-dashed", "routes-ferry"].forEach((id) => { if (map.getLayer(id)) map.removeLayer(id); });
+    if (map.getSource("routes")) map.removeSource("routes");
+    const pts = buildPoints(legs);
+    pts.forEach((p) => {
+      const el = document.createElement("div"); el.className = "mb-marker"; el.textContent = String(p.n); el.title = p.name;
+      el.addEventListener("click", () => onMarker(p.seqs[0]));
+      state.mapbox.markers.push(new mapboxgl.Marker({ element: el }).setLngLat([p.lng, p.lat]).setPopup(new mapboxgl.Popup({ offset: 16 }).setHTML(`<strong>${esc(p.name)}</strong><br>${esc(p.code || "")}`)).addTo(map));
     });
-
-    const features = [];
-    legs.forEach((leg) => {
-      if (leg.mode === "stay") return;
-      const style = lineStyle(leg.mode);
-      if (!style) return;
-      features.push({
-        type: "Feature",
-        properties: {
-          seq: leg.seq,
-          mode: leg.mode,
-          color: style.color,
-          dashed: !!style.dashed,
-          ferry: !!style.ferry,
-        },
-        geometry: {
-          type: "LineString",
-          coordinates: [
-            [+leg.from_lng, +leg.from_lat],
-            [+leg.to_lng, +leg.to_lat],
-          ],
-        },
-      });
-    });
+    const features = legs.filter((l) => l.mode !== "stay").map((l) => { const s = lineStyle(l.mode); return s && { type: "Feature", properties: { color: s.color, dashed: !!s.dashed, ferry: !!s.ferry }, geometry: { type: "LineString", coordinates: [[+l.from_lng, +l.from_lat], [+l.to_lng, +l.to_lat]] } }; }).filter(Boolean);
     map.addSource("routes", { type: "geojson", data: { type: "FeatureCollection", features } });
-    map.addLayer({
-      id: "routes-solid",
-      type: "line",
-      source: "routes",
-      filter: ["all", ["!=", ["get", "dashed"], true], ["!=", ["get", "ferry"], true]],
-      paint: { "line-color": ["get", "color"], "line-width": 3, "line-opacity": 0.85 },
-    });
-    map.addLayer({
-      id: "routes-dashed",
-      type: "line",
-      source: "routes",
-      filter: ["==", ["get", "dashed"], true],
-      paint: {
-        "line-color": ["get", "color"],
-        "line-width": 2.5,
-        "line-dasharray": [2, 2],
-        "line-opacity": 0.9,
-      },
-    });
-    map.addLayer({
-      id: "routes-ferry",
-      type: "line",
-      source: "routes",
-      filter: ["==", ["get", "ferry"], true],
-      paint: {
-        "line-color": ["get", "color"],
-        "line-width": 3,
-        "line-dasharray": [1, 1.5],
-        "line-opacity": 0.9,
-      },
-    });
-    fitPointsMapbox(points);
+    map.addLayer({ id: "routes-solid", type: "line", source: "routes", filter: ["all", ["!=", ["get", "dashed"], true], ["!=", ["get", "ferry"], true]], paint: { "line-color": ["get", "color"], "line-width": 3, "line-opacity": 0.85 } });
+    map.addLayer({ id: "routes-dashed", type: "line", source: "routes", filter: ["==", ["get", "dashed"], true], paint: { "line-color": ["get", "color"], "line-width": 2.5, "line-dasharray": [2, 2] } });
+    map.addLayer({ id: "routes-ferry", type: "line", source: "routes", filter: ["==", ["get", "ferry"], true], paint: { "line-color": ["get", "color"], "line-width": 3, "line-dasharray": [1, 1.5] } });
+    if (pts.length === 1) map.flyTo({ center: [pts[0].lng, pts[0].lat], zoom: 9 });
+    else if (pts.length) { const b = new mapboxgl.LngLatBounds(); pts.forEach((p) => b.extend([p.lng, p.lat])); map.fitBounds(b, { padding: 40, maxZoom: 10, duration: 600 }); }
   }
-
   function paintGoogle(legs) {
-    const map = state.google.map;
-    if (!map) return;
-    clearGoogleOverlays();
-    const points = buildPoints(legs);
-    points.forEach((p) => {
-      const marker = new google.maps.Marker({
-        position: { lat: p.lat, lng: p.lng },
-        map,
-        label: { text: String(p.markerNum), color: "#041018", fontWeight: "700" },
-        title: p.name,
-      });
-      marker.addListener("click", () => selectLeg(p.seqs[0]));
-      state.google.markers.push(marker);
+    const map = state.google.map; if (!map) return;
+    state.google.markers.forEach((m) => m.setMap(null)); state.google.polylines.forEach((p) => p.setMap(null));
+    state.google.markers = []; state.google.polylines = [];
+    const pts = buildPoints(legs);
+    pts.forEach((p) => { const mk = new google.maps.Marker({ position: { lat: p.lat, lng: p.lng }, map, label: { text: String(p.n), color: "#041018", fontWeight: "700" }, title: p.name }); mk.addListener("click", () => onMarker(p.seqs[0])); state.google.markers.push(mk); });
+    legs.filter((l) => l.mode !== "stay").forEach((l) => {
+      const s = lineStyle(l.mode); if (!s) return;
+      const pattern = s.dashed || s.ferry;
+      const poly = new google.maps.Polyline({ path: [{ lat: +l.from_lat, lng: +l.from_lng }, { lat: +l.to_lat, lng: +l.to_lng }], geodesic: true, strokeColor: s.color, strokeOpacity: pattern ? 0 : 0.9, strokeWeight: s.width, map,
+        icons: pattern ? [{ icon: { path: "M 0,-1 0,1", strokeOpacity: 0.9, scale: 3, strokeColor: s.color }, offset: "0", repeat: s.ferry ? "10px" : "14px" }] : undefined });
+      poly.addListener("click", () => onMarker(l.seq)); state.google.polylines.push(poly);
     });
-    legs.forEach((leg) => {
-      if (leg.mode === "stay") return;
-      const style = lineStyle(leg.mode);
-      if (!style) return;
-      const poly = new google.maps.Polyline({
-        path: [
-          { lat: +leg.from_lat, lng: +leg.from_lng },
-          { lat: +leg.to_lat, lng: +leg.to_lng },
-        ],
-        geodesic: true,
-        strokeColor: style.color,
-        strokeOpacity: style.dashed || style.ferry || style.walk ? 0 : 0.9,
-        strokeWeight: style.width || 3,
-        map,
-        icons: style.dashed || style.ferry || style.walk
-          ? [{
-              icon: {
-                path: "M 0,-1 0,1",
-                strokeOpacity: 0.9,
-                scale: 3,
-                strokeColor: style.color,
-              },
-              offset: "0",
-              repeat: style.ferry ? "10px" : "14px",
-            }]
-          : undefined,
-      });
-      poly.addListener("click", () => selectLeg(leg.seq));
-      state.google.polylines.push(poly);
-    });
-    fitPointsGoogle(points);
+    if (pts.length === 1) { map.panTo({ lat: pts[0].lat, lng: pts[0].lng }); map.setZoom(9); }
+    else if (pts.length) { const b = new google.maps.LatLngBounds(); pts.forEach((p) => b.extend({ lat: p.lat, lng: p.lng })); map.fitBounds(b, 40); }
   }
-
   function refreshMap() {
     if (!state.mapReady) return;
-    const legs = filteredLegs();
-    try {
-      if (state.provider === "mapbox") paintMapbox(legs);
-      if (state.provider === "google") paintGoogle(legs);
-    } catch (e) { console.warn("map paint failed (list still filtered)", e); }
+    try { const legs = mapLegs(); if (state.provider === "mapbox") paintMapbox(legs); if (state.provider === "google") paintGoogle(legs); }
+    catch (e) { console.warn("map paint failed", e); }
   }
-
   function focusMapOnLeg(seq) {
     const leg = state.legs.find((l) => l.seq === seq);
     if (!leg || !state.provider) return;
-    const pts = [
-      [+leg.from_lng, +leg.from_lat],
-      [+leg.to_lng, +leg.to_lat],
-    ].filter((p) => !Number.isNaN(p[0]) && !Number.isNaN(p[1]));
+    const pts = [[+leg.from_lng, +leg.from_lat], [+leg.to_lng, +leg.to_lat]].filter((p) => !Number.isNaN(p[0]) && !Number.isNaN(p[1]));
     if (!pts.length) return;
-
-    if (state.provider === "mapbox" && state.mapbox.map) {
-      const map = state.mapbox.map;
-      if (pts.length === 1 || (pts[0][0] === pts[1][0] && pts[0][1] === pts[1][1])) {
-        map.flyTo({ center: pts[0], zoom: 11, essential: true });
-      } else {
-        const b = new mapboxgl.LngLatBounds(pts[0], pts[0]);
-        pts.forEach((p) => b.extend(p));
-        map.fitBounds(b, { padding: 80, maxZoom: 12, duration: 800 });
-      }
-      const mid = pts.length > 1
-        ? [(pts[0][0] + pts[1][0]) / 2, (pts[0][1] + pts[1][1]) / 2]
-        : pts[0];
-      new mapboxgl.Popup({ offset: 18, closeButton: true })
-        .setLngLat(mid)
-        .setHTML(`<strong>#${leg.seq}</strong> ${escapeHtml(leg.mode)}<br>${escapeHtml(shortName(leg.from_name))} → ${escapeHtml(shortName(leg.to_name))}`)
-        .addTo(map);
-    }
-
-    if (state.provider === "google" && state.google.map) {
-      const map = state.google.map;
-      const bounds = new google.maps.LatLngBounds();
-      pts.forEach(([lng, lat]) => bounds.extend({ lat, lng }));
-      if (pts.length === 1 || (pts[0][0] === pts[1][0] && pts[0][1] === pts[1][1])) {
-        map.panTo({ lat: pts[0][1], lng: pts[0][0] });
-        map.setZoom(11);
-      } else {
-        map.fitBounds(bounds, 80);
-      }
-      if (state.google.info) state.google.info.close();
-      state.google.info = new google.maps.InfoWindow({
-        content: `<strong>#${leg.seq}</strong> ${escapeHtml(leg.mode)}<br>${escapeHtml(shortName(leg.from_name))} → ${escapeHtml(shortName(leg.to_name))}`,
-        position: { lat: pts[0][1], lng: pts[0][0] },
-      });
-      state.google.info.open(map);
-    }
-  }
-
-  function initMapbox(token) {
-    if (!window.mapboxgl) {
-      showFallback("Mapbox GL JS failed to load. The itinerary list still works.");
-      return;
-    }
-    mapboxgl.accessToken = token;
-    const map = new mapboxgl.Map({
-      container: "map",
-      style: "mapbox://styles/mapbox/dark-v11",
-      center: [-71.5, -42.5],
-      zoom: 4,
-    });
-    map.addControl(new mapboxgl.NavigationControl(), "top-right");
-    state.mapbox.map = map;
-    state.provider = "mapbox";
-    hideFallback();
-    map.on("load", () => {
-      state.mapReady = true;
-      refreshMap();
-    });
-  }
-
-  function initGoogle() {
-    if (!window.google || !google.maps) {
-      showFallback("Google Maps JS failed to load. The itinerary list still works.");
-      return;
-    }
-    const map = new google.maps.Map(document.getElementById("map"), {
-      center: { lat: -42.5, lng: -71.5 },
-      zoom: 4,
-      mapTypeControl: false,
-      streetViewControl: false,
-      styles: [
-        { elementType: "geometry", stylers: [{ color: "#1d2c3d" }] },
-        { elementType: "labels.text.stroke", stylers: [{ color: "#1d2c3d" }] },
-        { elementType: "labels.text.fill", stylers: [{ color: "#8a9bb0" }] },
-        { featureType: "water", elementType: "geometry", stylers: [{ color: "#0e1621" }] },
-      ],
-    });
-    state.google.map = map;
-    state.provider = "google";
-    state.mapReady = true;
-    hideFallback();
-    refreshMap();
-  }
-
-  window.__patagoniaInitGoogle = function () {
-    const key = cfg().GOOGLE_MAPS_API_KEY;
-    if (!key) {
-      showFallback("GOOGLE_MAPS_API_KEY is empty. Set it in Docker env. List still works.");
-      return;
-    }
-    waitFor(function () { return state.legs && state.legs.length; }, 10000).then(function (ok) {
-      if (!ok) {
-        showFallback("Itinerary data not ready for Google Maps. List may still load.");
-        return;
-      }
-      initGoogle();
-    });
-  };
-
-  function startMap() {
-    const c = cfg();
-    const provider = (c.MAP_PROVIDER || "mapbox").toLowerCase();
-    if (provider === "google") {
-      if (!c.GOOGLE_MAPS_API_KEY) {
-        showFallback(
-          "MAP_PROVIDER=google but <code>GOOGLE_MAPS_API_KEY</code> is not set. " +
-          "Pass it via Docker Compose env. The numbered list on the left still works; Download CSV too."
-        );
-        return;
-      }
-      if (window.google && google.maps) window.__patagoniaInitGoogle();
-      else {
-        setTimeout(() => {
-          if (!state.provider) {
-            showFallback(
-              "Waiting for Google Maps… If this persists, check the API key and that Maps JavaScript API is enabled. List still works."
-            );
-          }
-        }, 4000);
-      }
-      return;
-    }
-    if (!c.MAPBOX_TOKEN) {
-      showFallback(
-        "No map key configured. Set <code>MAPBOX_TOKEN</code> or switch <code>MAP_PROVIDER=google</code> with <code>GOOGLE_MAPS_API_KEY</code> in Docker. " +
-        "The itinerary panels and <strong>Download CSV</strong> work without a map. Share filters via <code>#post</code> etc."
-      );
-      return;
-    }
-    waitFor(function () { return window.mapboxgl; }, 8000).then(function (ok) {
-      if (!ok) {
-        showFallback("Mapbox GL JS did not load in time (network/CSP). List still works.");
-        return;
-      }
-      initMapbox(c.MAPBOX_TOKEN);
-    });
-  }
-
-  async function loadData() {
-    const res = await fetch("itinerary.json", { cache: "no-store" });
-    if (!res.ok) throw new Error("Failed to load itinerary.json");
-    const data = await res.json();
-    state.legs = data.legs || [];
-    try { const fr = await fetch("flights.json", { cache: "no-store" }); state.flights = fr.ok ? await fr.json() : { rows: [] }; }
-    catch (e) { state.flights = { rows: [] }; }
-    $("#title").textContent = data.title || "Patagonia Itinerary";
-  }
-
-  function wireFilters() {
-    initResizer();
-    const bar = document.querySelector(".filter-bar");
-    if (bar) bar.addEventListener("click", (e) => {
-      const chip = e.target.closest(".chip[data-filter]");
-      if (!chip) return;
-      e.preventDefault();
-      setFilter(chip.dataset.filter);
-      const list = document.getElementById("leg-list");
-      if (list && window.innerWidth < 900) list.scrollIntoView({ behavior: "smooth", block: "start" });
-    });
-    window.addEventListener("hashchange", () => applyHash({ scroll: true }));
-    window.addEventListener("popstate", () => applyHash({ scroll: true }));
-
-    const fb = $("#flights-btn");
-    if (fb) fb.addEventListener("click", (e) => { e.preventDefault(); setFilter("flights"); });
-    const copyBtn = $("#copy-link");
-    if (copyBtn) {
-      copyBtn.addEventListener("click", async () => {
-        const url = shareUrl();
-        try {
-          await navigator.clipboard.writeText(url);
-          copyBtn.textContent = "Copied!";
-          setTimeout(() => { copyBtn.textContent = "Copy link"; }, 1600);
-        } catch (e) {
-          window.prompt("Copy this link:", url);
-        }
-      });
-    }
-  }
-
-  async function main() {
-    wireFilters();
+    const same = pts.length === 1 || (pts[0][0] === pts[1][0] && pts[0][1] === pts[1][1]);
+    const label = `<strong>${esc(MODE_ICON[leg.mode] || "")} ${esc(short(leg.from_name))}${same ? "" : " → " + esc(short(leg.to_name))}</strong>`;
     try {
-      await loadData();
-    } catch (e) {
-      $("#status").textContent = "Could not load itinerary.json: " + e.message;
-      showFallback("Itinerary data failed to load. Check that itinerary.json is served next to index.html.");
+      if (state.provider === "mapbox" && state.mapbox.map) {
+        const map = state.mapbox.map;
+        if (same) map.flyTo({ center: pts[0], zoom: 11 }); else { const b = new mapboxgl.LngLatBounds(pts[0], pts[0]); pts.forEach((p) => b.extend(p)); map.fitBounds(b, { padding: 60, maxZoom: 12, duration: 700 }); }
+        if (state.mapbox.popup) state.mapbox.popup.remove();
+        state.mapbox.popup = new mapboxgl.Popup({ offset: 18 }).setLngLat(same ? pts[0] : [(pts[0][0] + pts[1][0]) / 2, (pts[0][1] + pts[1][1]) / 2]).setHTML(label).addTo(map);
+      }
+      if (state.provider === "google" && state.google.map) {
+        const map = state.google.map;
+        if (same) { map.panTo({ lat: pts[0][1], lng: pts[0][0] }); map.setZoom(11); } else { const b = new google.maps.LatLngBounds(); pts.forEach(([lng, lat]) => b.extend({ lat, lng })); map.fitBounds(b, 60); }
+        if (state.google.info) state.google.info.close();
+        state.google.info = new google.maps.InfoWindow({ content: label, position: { lat: pts[0][1], lng: pts[0][0] } }); state.google.info.open(map);
+      }
+    } catch (e) { console.warn("map focus failed", e); }
+  }
+  function initMapbox(token) {
+    mapboxgl.accessToken = token;
+    const map = new mapboxgl.Map({ container: "map", style: "mapbox://styles/mapbox/dark-v11", center: [-71.5, -42.5], zoom: 4 });
+    map.addControl(new mapboxgl.NavigationControl(), "top-right");
+    state.mapbox.map = map; state.provider = "mapbox"; hideFallback();
+    map.on("load", () => { state.mapReady = true; refreshMap(); });
+  }
+  function initGoogle() {
+    const map = new google.maps.Map($("#map"), { center: { lat: -42.5, lng: -71.5 }, zoom: 4, mapTypeControl: false, streetViewControl: false,
+      styles: [{ elementType: "geometry", stylers: [{ color: "#1d2c3d" }] }, { elementType: "labels.text.stroke", stylers: [{ color: "#1d2c3d" }] }, { elementType: "labels.text.fill", stylers: [{ color: "#8a9bb0" }] }, { featureType: "water", elementType: "geometry", stylers: [{ color: "#0e1621" }] }] });
+    state.google.map = map; state.provider = "google"; state.mapReady = true; hideFallback(); refreshMap();
+  }
+  window.__patagoniaInitGoogle = function () {
+    waitFor(() => state.legs.length, 10000).then((ok) => { if (ok && window.google && google.maps) initGoogle(); else showFallback("Google Maps did not initialise. The sheet still works."); });
+  };
+  function startMap() {
+    const c = cfg(), provider = String(c.MAP_PROVIDER || "mapbox").toLowerCase();
+    if (provider === "google") {
+      if (C.unset(c.GOOGLE_MAPS_API_KEY)) return showFallback("No map key set (<code>GOOGLE_MAPS_API_KEY</code>). Everything else works.");
+      if (window.google && google.maps) window.__patagoniaInitGoogle();
       return;
     }
-    // Initial hash (default #all if empty so share links stay consistent)
-    if (!window.location.hash) {
-      history.replaceState(null, "", "#all");
-    }
-    applyHash({ scroll: true });
-    startMap();
+    if (C.unset(c.MAPBOX_TOKEN)) return showFallback("No map key set (<code>MAPBOX_TOKEN</code> or <code>MAP_PROVIDER=google</code> + <code>GOOGLE_MAPS_API_KEY</code>). Everything else works.");
+    waitFor(() => window.mapboxgl, 8000).then((ok) => { if (!ok) return showFallback("Mapbox GL JS did not load. The sheet still works."); initMapbox(c.MAPBOX_TOKEN); });
   }
 
+  // ---------- boot ----------
+  async function loadData() {
+    const r = await fetch("itinerary.json", { cache: "no-store" });
+    if (!r.ok) throw new Error("itinerary.json HTTP " + r.status);
+    const data = await r.json();
+    state.legs = C.annotateLegs(data.legs || []);
+    try { const fr = await fetch("flights.json", { cache: "no-store" }); if (fr.ok) state.flights = await fr.json(); } catch (e) {}
+    if (data.title) { $("#title").textContent = data.title; }
+  }
+  async function main() {
+    // keep claims only for names still in the code list
+    const known = new Set(Object.values(state.codes));
+    state.claimed = state.claimed.filter((p) => known.has(p));
+    const savedPerson = localStorage.getItem(LS.person);
+    if (savedPerson && isClaimed(savedPerson)) state.person = savedPerson;
+    wirePerson(); wireTabs(); wireEntry(); wireContent(); initResizer();
+    try { await loadData(); } catch (e) { $("#content").innerHTML = `<p class="err">Could not load itinerary: ${esc(e.message)}</p>`; return; }
+    await Store.init();
+    await Store.load();
+    if (!location.hash) history.replaceState(null, "", "#all");
+    applyHash();
+    window.addEventListener("hashchange", applyHash);
+    startMap();
+    window.__pg = { state, Store };
+  }
   document.addEventListener("DOMContentLoaded", main);
 })();
