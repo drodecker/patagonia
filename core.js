@@ -67,6 +67,7 @@
   /** Entries: All sees shared ones; a person sees what they own or are tagged on. */
   function visibleEntries(entries, person) {
     return (entries || []).filter((e) => {
+      if (e.deleted) return false;
       if (!person || person === ALL) return !!e.shared;
       return e.owner === person || (e.people || []).includes(person);
     });
@@ -217,6 +218,9 @@
       owner: t(r.owner),
       people: people.length ? people : r.owner ? [t(r.owner)] : [],
       shared: toBool(r.shared),
+      created_by: t(r.created_by) || t(r.owner) || (toBool(r.proposed) ? t(r.source) || "Ben" : ""),
+      updated_by: t(r.updated_by),
+      deleted: toBool(r.deleted),
       date: t(r.date).slice(0, 10),
       start_time: time(r.start_time),
       end_time: time(r.end_time),
@@ -244,10 +248,39 @@
       title: e.title, place: e.place, city: e.city, notes: e.notes, url: e.url || null,
       leg_seq: e.leg_seq == null || Number.isNaN(e.leg_seq) ? null : e.leg_seq,
       proposed: !!e.proposed, source: e.source || "", conflict: !!e.conflict,
+      created_by: e.created_by || "", updated_by: e.updated_by || "",
+      deleted: !!e.deleted,
       created_at: e.created_at || null, updated_at: e.updated_at || null,
     };
     if (e.nc_id != null) rec.Id = e.nc_id;
     return rec;
+  }
+
+  /** Short date in the user's zone (America/Los_Angeles): "Feb 2" or "Feb 2, 2025" if not this year. */
+  function fmtShortDate(iso, zone) {
+    if (!iso) return "";
+    const raw = String(iso);
+    const d = /T|Z|[+-]\d\d:\d\d$/.test(raw) || /\d{4}-\d{2}-\d{2}$/.test(raw)
+      ? new Date(/T/.test(raw) ? raw : raw.slice(0, 10) + "T12:00:00")
+      : new Date(raw);
+    if (isNaN(+d)) return "";
+    zone = zone || "America/Los_Angeles";
+    const fmt = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: zone });
+    const parts = Object.fromEntries(fmt.formatToParts(d).map((x) => [x.type, x.value]));
+    const nowParts = Object.fromEntries(fmt.formatToParts(new Date()).map((x) => [x.type, x.value]));
+    return parts.year === nowParts.year ? `${parts.month} ${parts.day}` : `${parts.month} ${parts.day}, ${parts.year}`;
+  }
+  function attribution(e, zone) {
+    e = e || {};
+    const creator = e.created_by || (e.proposed ? (e.source || "Ben") : e.owner) || "";
+    if (!creator) return "";
+    const cDate = fmtShortDate(e.created_at, zone);
+    const created = "Created by " + creator + (cDate ? " · " + cDate : "");
+    const sameStamp = !e.updated_at || !e.created_at || e.updated_at === e.created_at;
+    const showEdit = e.updated_by && (e.updated_by !== creator || !sameStamp);
+    if (!showEdit) return created;
+    const uDate = fmtShortDate(e.updated_at, zone);
+    return created + " — Edited by " + e.updated_by + (uDate ? " · " + uDate : "");
   }
 
   return {
@@ -255,6 +288,6 @@
     fold, unset, parsePersonCodes, resolveLastName,
     realPeople, isEarthRiver, isGroupItem, canSee, visibleLegs, visibleFlights, visibleEntries, coTravelers,
     parseClock, hhmm, annotateLegs, addDays, dateRange, tripDates, dayItems, locationAt, citiesOn, cityShort,
-    mapsUrl, searchUrl, uid, normalizeEntry, toRecord,
+    mapsUrl, searchUrl, uid, normalizeEntry, toRecord, fmtShortDate, attribution,
   };
 });

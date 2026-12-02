@@ -32,7 +32,7 @@ covering that time (`from_city` / `to_city` in `itinerary.json`).
 - **A person** sees legs/flights whose `people` include them, with tags for the other travelers; entries they own or are
   tagged on. Selecting Dave shows his legs with Brian/Larry/Ben tags but not Larry's solo legs; selecting Larry shows all
   of Larry's data. EarthRiver legs never show names — badge **EarthRiver**.
-- Adding/editing requires a claimed person selected; you edit only entries you own.
+- Adding, editing and deleting any entry (including someone else's, and Ben's proposals) requires at least one claimed person on this device. Unclaimed **All** viewers stay read-only. Edits are attributed to the currently selected claimed person (or a *Saving as* choice if more than one name is claimed). Each item shows *Created by … · date — Edited by … · date*.
 - This is deliberately basic and insecure (temporary, client-side check).
 
 ## Data

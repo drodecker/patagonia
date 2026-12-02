@@ -71,7 +71,7 @@ python3 scripts/nocodb_setup.py --check  # read-only verification (exit 0 = OK)
 
 The script is idempotent: existing tables are kept, missing columns are added, `legs` and `flights` are **replaced**
 from `itinerary.json` / `flights.json`. Repo proposals in `proposals.json` (Ben's Buenos Aires plan, marked proposed) are
-**upserted** into `entries` by `entry_id` — user-added rows are never deleted, and proposals are never wiped wholesale.
+**inserted** into `entries` when the `entry_id` is missing. Existing rows (including user edits, `created_by` / `updated_by`, and `deleted`) are left untouched. User-added rows are never deleted, and proposals are never wiped wholesale.
 
 ### Table `entries` (read/write by the site — the only table the browser reaches)
 
@@ -96,6 +96,9 @@ NocoDB adds `Id` (auto PK), `CreatedAt`, `UpdatedAt` itself. Column **titles mus
 | `proposed` | Checkbox | `true` for unconfirmed seed proposals (e.g. Ben's BA plan). |
 | `source` | SingleLineText | Who proposed it, e.g. `Ben`. |
 | `conflict` | Checkbox | `true` when a proposal clashes with the Feb 16–17 call-center search block. |
+| `created_by` | SingleLineText | Person who first created the item (claimed name, e.g. `Dave`). Seeded proposals: `Ben`. |
+| `updated_by` | SingleLineText | Person who last saved an edit. Empty until someone edits. |
+| `deleted` | Checkbox | `true` = hidden; used so a deleted seed proposal is not resurrected from `proposals.json`. |
 | `created_at` | DateTime | Set by the app (ISO). |
 | `updated_at` | DateTime | Set by the app (ISO). |
 

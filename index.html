@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Patagonia Guys Trip — Earth River Futaleufú + Buenos Aires CC</title>
   <meta name="description" content="One-sheet itinerary for the Feb 2027 Earth River Futaleufú trip + Buenos Aires." />
-  <link rel="stylesheet" href="styles.css?v=onesheet2" />
+  <link rel="stylesheet" href="styles.css?v=onesheet3" />
   <link href="https://api.mapbox.com/mapbox-gl-js/v3.6.0/mapbox-gl.css" rel="stylesheet" />
 </head>
 <body>
@@ -75,7 +75,7 @@
       <div class="grid2">
         <label>Title<input name="title" required placeholder="e.g. Dinner, Hotel, Walking tour" /></label>
         <label>Place<input name="place" placeholder="Name of the place (optional)" /></label>
-        <label>Date<input name="date" type="date" required /></label>
+        <label>Date<input name="date" type="date" /></label>
         <label>City<input name="city" placeholder="Auto from itinerary" /></label>
         <label>Start<input name="start_time" type="time" /></label>
         <label>End<input name="end_time" type="time" /></label>
@@ -84,6 +84,7 @@
       <label>Notes<textarea name="notes" rows="3" placeholder="Confirmation #, who booked, cost…"></textarea></label>
       <fieldset class="who"><legend>Who is this for?</legend><div id="who-boxes"></div></fieldset>
       <label class="chk"><input type="checkbox" name="shared" checked /> Share with the group (shows in the <em>All</em> view)</label>
+      <fieldset class="who" id="actor-field"><legend>Saving as</legend><div id="actor-boxes"></div></fieldset>
       <div class="find" id="entry-find"></div>
       <p class="err" id="entry-err" role="alert"></p>
       <div class="dlg-actions">
@@ -95,7 +96,7 @@
     </form>
   </dialog>
 
-  <script src="config.js?v=onesheet2"></script>
+  <script src="config.js?v=onesheet3"></script>
   <script>
     (function () {
       var c = window.PATAGONIA_CONFIG || {};
@@ -119,7 +120,7 @@
       }
     })();
   </script>
-  <script src="core.js?v=onesheet2"></script>
-  <script src="app.js?v=onesheet2"></script>
+  <script src="core.js?v=onesheet3"></script>
+  <script src="app.js?v=onesheet3"></script>
 </body>
 </html>

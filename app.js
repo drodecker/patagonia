@@ -25,7 +25,7 @@
     ["flights", "✈️ Flights"], ["stays", "🛏️ Stays"], ["dining", "🍽️ Dining"], ["activities", "🎯 Activities"], ["notes", "📝 Notes"],
   ];
   const TAB_CAT = { stays: "stay", dining: "meal", activities: "activity", notes: "note", flights: "flight" };
-  const LS = { claimed: "pg.claimed", person: "pg.person", local: "pg.entries.local", sideW: "pg.sideW", map: "pg.mapOpen" };
+  const LS = { claimed: "pg.claimed", person: "pg.person", actor: "pg.actor", local: "pg.entries.local", sideW: "pg.sideW", map: "pg.mapOpen" };
 
   const state = {
     legs: [], flights: { rows: [], footnotes: [] }, entries: [],
@@ -64,7 +64,17 @@
     return "";
   }
   function isClaimed(p) { return state.claimed.includes(p); }
-  function canEdit() { return state.person !== ALL && isClaimed(state.person); }
+  function hasClaimed() { return state.claimed.length > 0; }
+  /** Any claimed identity on this device can edit; unclaimed All viewers stay read-only. */
+  function canEdit() { return hasClaimed(); }
+  /** Person the edit will be attributed to: the selected claimed person, else last actor, else the only/first claim. */
+  function actingPerson() {
+    if (state.person !== ALL && isClaimed(state.person)) return state.person;
+    const saved = localStorage.getItem(LS.actor);
+    if (saved && isClaimed(saved)) return saved;
+    return state.claimed[0] || "";
+  }
+  function setActor(p) { if (p && isClaimed(p)) localStorage.setItem(LS.actor, p); }
 
   // ---------- visibility (person rules live in core.js) ----------
   function vLegs() { return C.visibleLegs(state.legs, state.person); }
@@ -135,7 +145,10 @@
     },
     async upsert(e) {
       const now = new Date().toISOString();
-      e.updated_at = now; if (!e.created_at) e.created_at = now;
+      e.updated_at = now;
+      // Don't invent a created date for seeded proposals (we only know Ben wrote them).
+      if (!e.created_at && !e.seeded) e.created_at = now;
+      if (!e.created_by) e.created_by = e.owner || e.source || "";
       if (state.store.mode === "nocodb" && !e.local) {
         const isNew = e.nc_id == null;
         const r = await fetch(`${API}/entries`, { method: isNew ? "POST" : "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(isNew ? C.toRecord(e) : [C.toRecord(e)]) });
@@ -149,6 +162,13 @@
       if (i >= 0) state.entries[i] = e; else state.entries.push(e);
     },
     async remove(e) {
+      // Seeded proposals would reappear from proposals.json unless we persist a deleted override.
+      if (e.seeded || e.proposed) {
+        e.deleted = true;
+        e.updated_by = actingPerson() || e.updated_by || "";
+        await Store.upsert(e);
+        return;
+      }
       if (state.store.mode === "nocodb" && !e.local && e.nc_id != null) {
         const r = await fetch(`${API}/entries`, { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify([{ Id: e.nc_id }]) });
         if (!r.ok) throw new Error("Delete failed (HTTP " + r.status + ")");
@@ -297,12 +317,12 @@
   function entryCard(e, opts) {
     opts = opts || {};
     const others = (e.people || []).filter((p) => p !== state.person);
-    const mine = canEdit() && e.owner === state.person;
     const q = e.place ? e.place : C.SEARCH_TERMS[e.category] || e.title;
     const time = e.start_time ? fmtTime(e.start_time) + (e.end_time ? "–" + fmtTime(e.end_time) : "") : "";
     const cls = ["entry", "c-" + e.category, e.proposed ? "proposed" : "", e.conflict ? "conflict" : ""].filter(Boolean).join(" ");
     const proposedBadge = e.proposed ? `<span class="badge proposed" title="Unconfirmed proposal">Proposed · from ${esc(e.source || "Ben")}</span>` : "";
     const conflictBadge = e.conflict ? `<span class="badge conflict" title="The itinerary blocks Feb 16–17 for Dave's call-center talent search">conflicts with call-center search</span>` : "";
+    const attr = C.attribution(e);
     return `<div class="${cls}" data-entry="${esc(e.id)}">
       <span class="eic">${CAT[e.category].icon}</span>
       <div class="emain">
@@ -310,14 +330,14 @@
         <div class="esub">${opts.noDate ? "" : (e.date ? esc(fmtDay(e.date)) + (time ? " · " : "") : "")}${esc(time)}${e.city ? (time || (!opts.noDate && e.date) ? " · " : "") + esc(C.cityShort(e.city)) : ""}
           ${proposedBadge}${conflictBadge}
           ${state.person === ALL ? chips(e.people) : chips(others)}
-          ${e.shared ? "" : '<span class="badge priv">private</span>'}${e.local ? '<span class="badge local" title="Saved on this device only">device</span>' : ""}
-          ${state.person !== ALL && e.owner && e.owner !== state.person && !e.proposed ? `<span class="by">by ${esc(e.owner)}</span>` : ""}</div>
+          ${e.shared ? "" : '<span class="badge priv">private</span>'}${e.local ? '<span class="badge local" title="Saved on this device only">device</span>' : ""}</div>
+        ${attr ? `<div class="eattr">${esc(attr)}</div>` : ""}
         ${e.notes ? `<div class="enotes">${esc(e.notes)}</div>` : ""}
       </div>
       <div class="eact">
         <a target="_blank" rel="noopener" class="btn sm" href="${esc(C.mapsUrl(q, e.city))}" title="Open in Google Maps">📍</a>
         ${e.url ? `<a target="_blank" rel="noopener" class="btn sm" href="${esc(e.url)}" title="Open link">🔗</a>` : ""}
-        ${mine ? `<button type="button" class="btn sm" data-edit="${esc(e.id)}" title="Edit">✏️</button>` : ""}
+        ${canEdit() ? `<button type="button" class="btn sm" data-edit="${esc(e.id)}" title="Edit">✏️</button>` : ""}
       </div>
     </div>`;
   }
@@ -516,8 +536,18 @@
     ["title", "place", "date", "city", "start_time", "end_time", "url", "notes"].forEach((k) => { f.elements[k].value = e[k] || ""; });
     f.elements.shared.checked = entry ? !!e.shared : true;
     if (!e.city) f.elements.city.value = autoCity(e.date, e.start_time);
-    $("#who-boxes").innerHTML = C.TRAVELERS.filter((p) => p === state.person || state.claimed.includes(p) || tripMates().includes(p) || (e.people || []).includes(p))
-      .map((p) => `<label class="chk inl"><input type="checkbox" name="who" value="${esc(p)}"${(e.people || [state.person]).includes(p) ? " checked" : ""}${p === state.person ? " disabled" : ""}/> ${esc(p)}</label>`).join("");
+    const whoDefault = e.people && e.people.length ? e.people : (actingPerson() ? [actingPerson()] : []);
+    $("#who-boxes").innerHTML = C.TRAVELERS.filter((p) => state.claimed.includes(p) || tripMates().includes(p) || whoDefault.includes(p))
+      .map((p) => `<label class="chk inl"><input type="checkbox" name="who" value="${esc(p)}"${whoDefault.includes(p) ? " checked" : ""}/> ${esc(p)}</label>`).join("");
+    const actor = actingPerson();
+    const af = $("#actor-field");
+    if (state.claimed.length > 1) {
+      af.hidden = false;
+      $("#actor-boxes").innerHTML = state.claimed.map((p) => `<label class="chk inl"><input type="radio" name="actor" value="${esc(p)}"${p === actor ? " checked" : ""}/> ${esc(p)}</label>`).join("");
+    } else {
+      af.hidden = true;
+      $("#actor-boxes").innerHTML = actor ? `<input type="hidden" name="actor" value="${esc(actor)}" />` : "";
+    }
     $("#entry-del").hidden = !entry;
     $("#entry-err").textContent = "";
     updateFind();
@@ -543,16 +573,23 @@
     });
     f.addEventListener("submit", async (ev) => {
       ev.preventDefault();
-      const base = editing || C.normalizeEntry({ owner: state.person });
-      const people = [state.person].concat($$("input[name=who]:checked", f).map((x) => x.value).filter((p) => p !== state.person));
+      const actorEl = f.querySelector("input[name=actor]:checked") || f.querySelector("input[name=actor]");
+      const actor = (actorEl && actorEl.value) || actingPerson();
+      if (!actor || !isClaimed(actor)) { $("#entry-err").textContent = "Claim a person first, then save as that name."; return; }
+      setActor(actor);
+      const base = editing || C.normalizeEntry({ owner: actor, created_by: actor });
+      const people = $$("input[name=who]:checked", f).map((x) => x.value);
       const e = C.normalizeEntry(Object.assign({}, base, {
-        entry_id: base.id, nc_id: base.nc_id, local: base.local, owner: base.owner || state.person, people,
+        entry_id: base.id, nc_id: base.nc_id, local: base.local, owner: base.owner || actor, people,
         category: (f.querySelector("input[name=category]:checked") || {}).value || "note",
         title: f.elements.title.value.trim(), place: f.elements.place.value.trim(), date: f.elements.date.value,
         city: f.elements.city.value.trim(), start_time: f.elements.start_time.value, end_time: f.elements.end_time.value,
         url: f.elements.url.value.trim(), notes: f.elements.notes.value.trim(), shared: f.elements.shared.checked,
+        created_by: base.created_by || actor, updated_by: actor,
+        proposed: base.proposed, source: base.source, conflict: base.conflict, seeded: base.seeded, deleted: false,
       }));
       e.nc_id = base.nc_id; e.local = base.local; e.created_at = base.created_at;
+      e.created_by = base.created_by || actor; e.updated_by = actor; e.seeded = base.seeded;
       if (!e.title) { $("#entry-err").textContent = "Add a title."; return; }
       try { await Store.upsert(e); $("#entry-dlg").close(); if (state.view === "dates") state.day = e.date; renderAll(); }
       catch (x) { $("#entry-err").textContent = x.message + " — try again."; }

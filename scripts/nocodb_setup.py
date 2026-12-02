@@ -28,6 +28,7 @@ TABLES = {
         ("date", D), ("start_time", T), ("end_time", T), ("category", sel("meal", "stay", "activity", "flight", "note")),
         ("title", T), ("place", T), ("city", T), ("notes", L), ("url", U), ("leg_seq", N),
         ("proposed", B), ("source", T), ("conflict", B),
+        ("created_by", T), ("updated_by", T), ("deleted", B),
         ("created_at", DT), ("updated_at", DT),
     ],
     "legs": [
@@ -134,6 +135,9 @@ def proposal_record(e):
         "proposed": True,
         "source": e.get("source") or "Ben",
         "conflict": bool(e.get("conflict")),
+        "created_by": e.get("created_by") or e.get("owner") or "Ben",
+        "updated_by": e.get("updated_by") or "",
+        "deleted": False,
     }
 
 def upsert_proposals(tid):
@@ -152,20 +156,15 @@ def upsert_proposals(tid):
         if not lst or j.get("pageInfo", {}).get("isLastPage", True):
             break
         off += len(lst)
-    to_post, to_patch = [], []
+    # Insert only missing entry_ids — never PATCH existing rows (user edits, deleted flags, attribution stay).
+    to_post = []
     for e in props:
         rec = proposal_record(e)
-        eid = rec["entry_id"]
-        if eid in existing:
-            rec["Id"] = existing[eid]
-            to_patch.append(rec)
-        else:
+        if rec["entry_id"] not in existing:
             to_post.append(rec)
     for i in range(0, len(to_post), 100):
         api("POST", f"/api/v2/tables/{tid}/records", to_post[i:i + 100])
-    for i in range(0, len(to_patch), 100):
-        api("PATCH", f"/api/v2/tables/{tid}/records", to_patch[i:i + 100])
-    print(f"seeded proposals into entries: {len(to_post)} inserted, {len(to_patch)} updated (user entries left untouched)")
+    print(f"seeded proposals into entries: {len(to_post)} inserted, {len(existing)} already present (left untouched)")
 
 def check(have):
     ok = True

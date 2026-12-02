@@ -75,7 +75,7 @@ test("location at a time follows the itinerary", () => {
 test("entry record round-trip matches NocoDB columns", () => {
   const e = C.normalizeEntry({ owner: "Dave", people: ["Dave", "Larry"], shared: true, date: "2027-02-16", start_time: "20:30", category: "meal", title: "x", city: "Buenos Aires, Argentina" });
   const r = C.toRecord(e);
-  assert.deepEqual(Object.keys(r).sort(), ["category", "city", "conflict", "created_at", "date", "end_time", "entry_id", "leg_seq", "notes", "owner", "people", "place", "proposed", "shared", "source", "start_time", "title", "updated_at", "url"].sort());
+  assert.deepEqual(Object.keys(r).sort(), ["category", "city", "conflict", "created_at", "created_by", "date", "deleted", "end_time", "entry_id", "leg_seq", "notes", "owner", "people", "place", "proposed", "shared", "source", "start_time", "title", "updated_at", "updated_by", "url"].sort());
   const back = C.normalizeEntry(Object.assign({ Id: 7 }, r, { shared: 1 }));
   assert.equal(back.nc_id, 7); assert.deepEqual(back.people, ["Dave", "Larry"]); assert.equal(back.shared, true); assert.equal(back.start_time, "20:30");
 });
@@ -133,4 +133,29 @@ test("proposal record includes proposed/source/conflict columns", () => {
   assert.equal(r.source, "Ben");
   assert.equal(r.conflict, true);
   assert.ok(Object.keys(r).includes("proposed"));
+});
+
+test("attribution: seeded proposals say Created by Ben; edits add Edited by", () => {
+  const seed = C.normalizeEntry({ entry_id: "prop-x", owner: "Ben", source: "Ben", proposed: true, shared: true, title: "x", category: "stay" });
+  assert.equal(seed.created_by, "Ben");
+  assert.equal(C.attribution(seed), "Created by Ben");
+  const edited = C.normalizeEntry(Object.assign({}, seed, { created_by: "Ben", updated_by: "Dave", created_at: "2026-10-28T15:00:00-07:00", updated_at: "2026-12-02T15:30:00-08:00" }));
+  assert.equal(C.attribution(edited), "Created by Ben · Oct 28 — Edited by Dave · Dec 2");
+});
+
+test("local fallback migrates missing created_by from owner", () => {
+  const e = C.normalizeEntry({ id: "old", owner: "Larry", people: "Larry", title: "Old note", category: "note", shared: true });
+  assert.equal(e.created_by, "Larry");
+  assert.equal(e.updated_by, "");
+  assert.equal(e.deleted, false);
+  assert.equal(C.attribution(e), "Created by Larry");
+});
+
+test("deleted entries are hidden from every viewer", () => {
+  const E = [
+    C.normalizeEntry({ entry_id: "a", owner: "Ben", people: "Ben,Dave,Larry", shared: true, title: "live", category: "note" }),
+    C.normalizeEntry({ entry_id: "b", owner: "Ben", people: "Ben,Dave,Larry", shared: true, title: "gone", category: "note", deleted: true }),
+  ];
+  assert.deepEqual(C.visibleEntries(E, C.ALL).map((e) => e.id), ["a"]);
+  assert.deepEqual(C.visibleEntries(E, "Dave").map((e) => e.id), ["a"]);
 });
