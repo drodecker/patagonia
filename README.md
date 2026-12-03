@@ -5,20 +5,29 @@ Feb 2027 Earth River Futaleufú trip + Buenos Aires (call-center search). Static
 
 ## Layout
 
-- **Top bar:** *Select Person* (top-left, default **All**) · title · view toggle **☰ By section / 📅 By date** · storage pill.
-- **Pill tabs:** All · Getting there · Earth River · Buenos Aires · Home · Flights · Stays · Dining · Activities · Notes.
-- **Board:** content on the left (accordion sections or calendar + hourly day), right column = **map quadrant** on top
-  (sticky) + *at a glance* (who, co-travelers, flights, sync status) below. Drag the divider to resize (double-click resets).
-  Phone: single column — collapsible map, content, glance.
+- **Top bar:** *Select Person* (top-left, default **All**) · title · text nav **Sections · Calendar · Planner log** · storage pill.
+- **Pill tabs:** All · Getting there · Earth River · Buenos Aires · Home · Flights · Stays · Dining · Activities · Notes
+  (shown in Sections and Calendar; hidden on the Planner log).
+- **Board:** content on the left, right column = **map quadrant** on top (sticky) + lower-right panel below. Drag the
+  divider to resize (double-click resets). In **Calendar** with a day selected, the lower-right panel is that day's
+  **hourly breakdown** (the trip summary tucks under a disclosure). In **Sections**, the lower-right is the at-a-glance
+  summary (who, co-travelers, flights, sync status). Phone: Calendar stacks calendar, day segmentation, hourly, then map.
 
-**By section:** expandable phase sections (legs + added items, in time order), Flights table, Stays (itinerary stays +
-added), Dining, Activities, Notes — each with Google Maps search chips per trip city and *+ Add* buttons.
+**Sections:** expandable phase sections (legs + added items, in time order), Flights table, Stays (itinerary stays +
+added), Dining, Activities, Notes — each with *+ Add* buttons. Google search lives in the Add/Edit dialog (see below).
 
-**By date:** Feb 2027 calendar (cell = night's location, leg icons, count of added items). Selecting a day shows an
-hourly timeline (6 AM–11 PM, earlier if something is scheduled) with the itinerary legs, arrivals/check-outs, added
-items, a 📍 location marker whenever the location changes, and per-hour **+🍽 / +🛏 / +🎯** add buttons and **🔍** Google
-Maps links (restaurants / hotels / things to do near where you are at that hour). Location comes from the itinerary leg
-covering that time (`from_city` / `to_city` in `itinerary.json`).
+**Calendar:** Feb 2027 calendar (cell = night's location, leg icons, count of added items). Selecting a day shows a
+three-column **Stay / Activities / Meals** segmentation in the main column (Stay lists where you're sleeping that night
+from the itinerary, plus stay entries; each column has *+ Add* and votes) and the **hourly** timeline in the lower-right
+quadrant (6 AM–11 PM, earlier if something is scheduled: itinerary legs, arrivals/check-outs, added items, a 📍 marker
+when the location changes, and per-hour **+🍽 / +🛏 / +🎯**). Location comes from the itinerary leg covering that time
+(`from_city` / `to_city` in `itinerary.json`).
+
+**Add/Edit dialog — find links:** a search button in the popup, specific to the category and the city at that date/time.
+Stay → Google Maps *hotels near &lt;city&gt;* plus a **Google Hotels** link (`google.com/travel/hotels/&lt;city&gt;`).
+Meal → Google Maps *restaurants near &lt;city&gt;* (or the typed title/cuisine). Activity → Google **Search** (not Maps)
+*things to do in &lt;city&gt;* (or the typed title). Notes have no find link. If a title or place is typed, a second link
+opens that place on Google Maps. Existing items still have a small 📍 pin.
 
 ## People, claims & visibility
 
@@ -71,7 +80,7 @@ NocoDB setup for an agent: **`docs/NOCODB_SETUP.md`** (+ `scripts/nocodb_setup.p
   long-pressing on a phone) shows the three choices (none · 👍 · 👍👍). Voters' names appear tiny under the icon
   (`Ben · Larry²`, ² = double). Voting needs a claimed person (the acting identity; if several are claimed on one device
   and "All" is selected, a small "Voting as" switch appears). Unclaimed visitors see the counts but cannot vote.
-- **Planner log** (subtle link top-right, `#log`): recent activity feed (added / edited / deleted / 👍, with times in Pacific),
+- **Planner log** (top-bar nav, `#log`): recent activity feed (added / edited / deleted / 👍, with times in Pacific),
   a contributions-by-person chart, a list of people; click a person (`#log-ben`) for the items they created and edited and
   the items they thumbs-upped (👍 / 👍👍). The log only shows activity on items the current viewer may see.
 
@@ -86,7 +95,7 @@ python3 -m http.server 8765         # http://127.0.0.1:8765
 ## Hash links
 
 `#all` `#pre` `#earth-river` `#post` `#home` `#flights` `#stays` `#dining` `#activities` `#notes` (By section) ·
-`#dates` · `#day-2027-02-13` (By date) · `#leg-25` (open a leg) · `#log` · `#log-ben` (Planner log).
+`#dates` · `#day-2027-02-13` (Calendar) · `#leg-25` (open a leg) · `#log` · `#log-ben` (Planner log).
 
 ## Tests
 

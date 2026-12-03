@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Patagonia Guys Trip — Earth River Futaleufú + Buenos Aires CC</title>
   <meta name="description" content="One-sheet itinerary for the Feb 2027 Earth River Futaleufú trip + Buenos Aires." />
-  <link rel="stylesheet" href="styles.css?v=onesheet4" />
+  <link rel="stylesheet" href="styles.css?v=onesheet5" />
   <link href="https://api.mapbox.com/mapbox-gl-js/v3.6.0/mapbox-gl.css" rel="stylesheet" />
 </head>
 <body>
@@ -21,12 +21,14 @@
         <div id="person-menu" class="menu" role="menu" hidden></div>
       </div>
       <h1 id="title">Patagonia Guys Trip — Earth River Futaleufú + Buenos Aires CC</h1>
-      <div class="view-toggle" role="tablist" aria-label="View">
-        <button type="button" class="vt" data-view="sections" role="tab" aria-selected="true">☰ By section</button>
-        <button type="button" class="vt" data-view="dates" role="tab" aria-selected="false">📅 By date</button>
-      </div>
+      <nav class="view-nav" aria-label="View">
+        <a href="#all" id="nav-sections" class="vnav" data-view="sections">Sections</a>
+        <span class="vdot" aria-hidden="true">·</span>
+        <a href="#dates" id="nav-calendar" class="vnav" data-view="dates">Calendar</a>
+        <span class="vdot" aria-hidden="true">·</span>
+        <a href="#log" id="log-link" class="vnav" data-view="log" title="History of items added, edited and thumbs-upped">Planner log</a>
+      </nav>
       <span id="store-status" class="store-status" title="Where entries are saved"></span>
-      <a href="#log" id="log-link" class="log-link" title="History of items added, edited and thumbs-upped">Planner log</a>
     </header>
 
     <nav class="tabs" id="tabs" role="tablist" aria-label="Filter"></nav>
@@ -81,12 +83,12 @@
         <label>Start<input name="start_time" type="time" /></label>
         <label>End<input name="end_time" type="time" /></label>
       </div>
+      <div class="entry-find" id="entry-find" hidden></div>
       <label>Link<input name="url" type="url" placeholder="https://… (reservation, Maps link)" /></label>
       <label>Notes<textarea name="notes" rows="3" placeholder="Confirmation #, who booked, cost…"></textarea></label>
       <fieldset class="who"><legend>Who is this for?</legend><div id="who-boxes"></div></fieldset>
       <label class="chk"><input type="checkbox" name="shared" checked /> Share with the group (shows in the <em>All</em> view)</label>
       <fieldset class="who" id="actor-field"><legend>Saving as</legend><div id="actor-boxes"></div></fieldset>
-      <div class="find" id="entry-find"></div>
       <p class="err" id="entry-err" role="alert"></p>
       <div class="dlg-actions">
         <button type="button" class="btn danger" id="entry-del" hidden>Delete</button>
@@ -98,7 +100,7 @@
   </dialog>
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
-  <script src="config.js?v=onesheet4"></script>
+  <script src="config.js?v=onesheet5"></script>
   <script>
     (function () {
       var c = window.PATAGONIA_CONFIG || {};
@@ -122,7 +124,7 @@
       }
     })();
   </script>
-  <script src="core.js?v=onesheet4"></script>
-  <script src="app.js?v=onesheet4"></script>
+  <script src="core.js?v=onesheet5"></script>
+  <script src="app.js?v=onesheet5"></script>
 </body>
 </html>

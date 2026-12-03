@@ -295,10 +295,15 @@
   // ---------- tabs & view ----------
   function renderTabs() {
     $("#tabs").innerHTML = TABS.map(([k, l]) => `<button type="button" class="pill${state.tab === k ? " on" : ""}" data-tab="${k}" role="tab" aria-selected="${state.tab === k}">${l}</button>`).join("");
-    $$(".vt").forEach((b) => { const on = b.dataset.view === state.view; b.classList.toggle("on", on); b.setAttribute("aria-selected", on); });
     $("#tabs").hidden = state.view === "log";
-    const ll = $("#log-link");
-    if (ll) { ll.classList.toggle("on", state.view === "log"); if (state.view === "log") ll.setAttribute("aria-current", "page"); else ll.removeAttribute("aria-current"); }
+    $$(".vnav").forEach((a) => {
+      const on = a.dataset.view === state.view;
+      a.classList.toggle("on", on);
+      if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+    });
+    const sec = $("#nav-sections"), cal = $("#nav-calendar");
+    if (sec) sec.href = "#" + (state.tab && state.tab !== "all" && state.view === "sections" ? state.tab : "all");
+    if (cal) cal.href = state.day ? "#day-" + state.day : "#dates";
   }
   function setHash(replace) {
     let h = state.view === "log" ? (state.logPerson ? "log-" + state.logPerson.toLowerCase() : "log")
@@ -339,11 +344,18 @@
       }
       setHash(); renderAll();
     });
-    $$(".vt").forEach((b) => b.addEventListener("click", () => {
-      state.view = b.dataset.view; state.activeSeq = null;
-      if (state.view === "dates" && !state.day) state.day = defaultDay();
+    const vn = $(".view-nav");
+    if (vn) vn.addEventListener("click", (e) => {
+      const a = e.target.closest(".vnav"); if (!a) return;
+      e.preventDefault();
+      const v = a.dataset.view;
+      state.activeSeq = null;
+      if (v === "log") { state.view = "log"; state.logPerson = null; state.logMore = 30; }
+      else if (v === "dates") { state.view = "dates"; if (!state.day) state.day = defaultDay(); }
+      else { state.view = "sections"; }
       setHash(); renderAll();
-    }));
+      if (v === "log") window.scrollTo(0, 0);
+    });
   }
 
   // ---------- shared renderers ----------
@@ -371,16 +383,9 @@
         <div class="lactions">
           <button type="button" class="btn sm" data-map-leg="${leg.seq}">📍 Show on map</button>
           <button type="button" class="btn sm" data-goto-day="${esc(leg.date)}">📅 Open day</button>
-          ${searchLinks(leg.to_city || leg.from_city, ["meal", "activity"])}
         </div>
       </div>
     </details>`;
-  }
-  function searchLinks(city, cats) {
-    if (!city) return "";
-    return `<span class="find-links">${(cats || ["meal", "stay", "activity"]).map((c) =>
-      `<a target="_blank" rel="noopener" href="${esc(C.mapsUrl(C.SEARCH_TERMS[c], city))}" title="Google Maps: ${C.SEARCH_TERMS[c]} near ${esc(city)}">${CAT[c].icon} ${C.SEARCH_TERMS[c]}</a>`).join("")}
-      <a target="_blank" rel="noopener" href="${esc(C.searchUrl("things to do", city))}" title="Google search">🔎 Google</a></span>`;
   }
   function entryCard(e, opts) {
     opts = opts || {};
@@ -544,7 +549,6 @@
       }
       if (added.length) body += `<h4>${proposed.length || cat === "stay" ? "Added" : ""}</h4>${added.map((e) => entryCard(e)).join("")}`;
       if (!ce.length && cat !== "stay") body += `<p class="muted">Nothing added yet.</p>`;
-      if (cat !== "note") body += `<div class="find-block"><span class="muted">Search on Google Maps:</span> ${cityLinks(cat)}</div>`;
       body += `<div class="sec-add">${canEdit() ? addButtons(defaultDay(), "", [cat]) : claimHint()}</div>`;
       const label = TABS.find((t) => t[0] === tab)[1];
       html += section(tab, label, ce.length ? ce.slice(0, 3).map((e) => e.title).join(" · ") : "Add as you plan", `${ce.length + (cat === "stay" ? legs.filter((l) => l.mode === "stay").length : 0)}`, body);
@@ -558,11 +562,6 @@
     return `<details class="sec s-${key}" data-sec="${key}"${open ? " open" : ""}>
       <summary><span class="stitle">${title}</span><span class="ssum">${esc(summary)}</span><span class="scount">${esc(count)}</span></summary>
       <div class="sbody">${body}</div></details>`;
-  }
-  function cityLinks(cat) {
-    const cities = [];
-    vLegs().forEach((l) => [l.from_city, l.to_city].forEach((c) => { if (c && !cities.includes(c) && !/Los Angeles|Trevelin|Paso/.test(c)) cities.push(c); }));
-    return cities.map((c) => `<a class="clink" target="_blank" rel="noopener" href="${esc(C.mapsUrl(C.SEARCH_TERMS[cat], c))}">${CAT[cat].icon} ${esc(C.cityShort(c))}</a>`).join("");
   }
   function flightSummary() { return vFlights().map((f) => f.route.replace(/\s*\(.*\)/, "")).join(" · ") || "No flights"; }
   function flightsTable() {
@@ -593,7 +592,6 @@
     const all = C.tripDates(legs, ents);
     const dates = filteredDates();
     if (!state.day || !all.includes(state.day)) state.day = dates[0] || all[0] || null;
-    const catFilter = TAB_CAT[state.tab];
     if (!all.length) { host.innerHTML = '<p class="muted">No days for this person yet.</p>'; return; }
     // calendar grid: weeks Sun–Sat
     const first = dObj(all[0]), last = dObj(all[all.length - 1]);
@@ -612,52 +610,82 @@
     const head = DOW.map((d) => `<div class="cal-h">${d}</div>`).join("");
     host.innerHTML = `${state.person === ALL ? `<div class="banner">Shared trip days. Claim yourself (top-left) to see your solo legs and add meals, stays and activities.</div>` : ""}
       <div class="cal"><div class="cal-title">${MON[first.getUTCMonth()]} ${first.getUTCFullYear()}</div><div class="cal-grid">${head}${cells}</div></div>
-      <div id="day-detail">${dayDetail(state.day, legs, ents, catFilter)}</div>`;
+      <div id="day-seg">${daySegments(state.day, legs, ents)}</div>`;
   }
-  function dayDetail(date, legs, ents, catFilter) {
-    if (!date) return "";
+  function dayNav(date, legs, ents) {
     const all = C.tripDates(legs, ents), i = all.indexOf(date);
-    const prev = all[i - 1], next = all[i + 1];
-    let items = C.dayItems(date, legs, ents);
-    if (catFilter && catFilter !== "flight") items = items.filter((x) => x.kind === "entry" ? x.entry.category === catFilter : (catFilter === "stay" ? x.leg.mode === "stay" : false));
-    if (catFilter === "flight") items = items.filter((x) => x.kind !== "entry" ? x.leg.mode === "air" || x.leg.mode === "charter" : x.entry.category === "flight");
-    const cities = C.citiesOn(legs, date).map(C.cityShort).filter((c, k, a) => c && a.indexOf(c) === k);
-    const noonLoc = C.locationAt(legs, date, 12).city;
-    const minH = Math.min(6, ...items.map((x) => Math.floor(x.h)));
-    let rows = "";
-    let lastCity = null;
+    return { prev: all[i - 1], next: all[i + 1], cities: C.citiesOn(legs, date).map(C.cityShort).filter((c, k, a) => c && a.indexOf(c) === k) };
+  }
+  function dayConflictBanner(date, legs, ents) {
+    const hasCc = (legs || []).some((l) => l.date === date && /call-center talent search/i.test(l.notes || ""));
+    const hasConflict = (ents || []).some((e) => e.date === date && e.conflict);
+    if (!hasCc && !hasConflict) return "";
+    return `<div class="banner conflict">${hasCc ? "This day is blocked on the itinerary for Dave's <b>call-center talent search</b>." : ""} ${hasConflict ? "Ben's proposals for this day are flagged <b>conflicts with call-center search</b> — both are kept so the group can decide." : ""}</div>`;
+  }
+  function sleepCard(leg) {
+    const name = leg.from_name || leg.to_name || "Stay";
+    return `<div class="sleeping" data-map-leg="${leg.seq}" title="Show on map">
+      <span class="eic">🛏️</span>
+      <div class="ebody"><div class="etitle">Sleeping at ${esc(name)}</div>
+        <div class="esub">${esc(C.cityShort(leg.from_city || leg.to_city))}${leg.est_duration ? " · " + esc(leg.est_duration) : ""} · from the itinerary</div>
+        <div class="lbadges">${erBadge(leg)}${chips(C.coTravelers(leg, state.person))}</div></div>
+    </div>`;
+  }
+  /** Quick Stay / Activities / Meals columns for the selected calendar day (main column, below the calendar). */
+  function daySegments(date, legs, ents) {
+    if (!date) return "";
+    const { prev, next, cities } = dayNav(date, legs, ents);
+    const stayLegs = (legs || []).filter((l) => l.mode === "stay" && l.date === date);
+    const stayEnts = ents.filter((e) => e.category === "stay" && e.date === date);
+    const acts = ents.filter((e) => e.category === "activity" && e.date === date);
+    const meals = ents.filter((e) => e.category === "meal" && e.date === date);
+    const notes = ents.filter((e) => e.category === "note" && e.date === date);
+    const nightCity = C.cityShort(C.locationAt(legs, date, 21).city);
+    const col = (cat, heading, inner, empty) => `<section class="seg-col c-${cat}">
+      <header class="seg-h"><h3>${CAT[cat].icon} ${esc(heading)}</h3>${canEdit() ? addButtons(date, "", [cat]) : ""}</header>
+      <div class="seg-b">${inner || `<p class="muted">${empty}</p>`}</div></section>`;
+    const stayInner = (stayLegs.map(sleepCard).join("") + stayEnts.map((e) => entryCard(e, { noDate: true })).join(""))
+      || (nightCity ? `<p class="muted">No stay added yet. Tonight in ${esc(nightCity)}.</p>` : "");
+    const notesBlock = (notes.length || canEdit())
+      ? `<section class="seg-notes"><header class="seg-h"><h3>${CAT.note.icon} Notes</h3>${canEdit() ? addButtons(date, "", ["note"]) : ""}</header>
+          <div class="seg-b">${notes.map((e) => entryCard(e, { noDate: true })).join("") || '<p class="muted">No notes for this day.</p>'}</div></section>`
+      : "";
+    return `<div class="day day-seg">
+      <div class="day-head">
+        <button type="button" class="btn sm" data-day="${prev || ""}" ${prev ? "" : "disabled"} aria-label="Previous day">‹</button>
+        <div class="dh-main"><h2>${esc(fmtDay(date, true))}</h2><div class="dh-route">${cities.map(esc).join(" → ")}${nightCity ? ` · night in ${esc(nightCity)}` : ""}</div></div>
+        <button type="button" class="btn sm" data-day="${next || ""}" ${next ? "" : "disabled"} aria-label="Next day">›</button>
+      </div>
+      ${dayConflictBanner(date, legs, ents)}
+      ${canEdit() ? "" : `<div class="day-tools">${claimHint()}</div>`}
+      <div class="day-segs">
+        ${col("stay", "Stay", stayInner, "No stay added yet.")}
+        ${col("activity", "Activities", acts.map((e) => entryCard(e, { noDate: true })).join(""), "No activities added yet.")}
+        ${col("meal", "Meals", meals.map((e) => entryCard(e, { noDate: true })).join(""), "No meals added yet.")}
+      </div>
+      ${notesBlock}
+    </div>`;
+  }
+  /** Hourly breakdown for the selected day — shown in the lower-right quadrant on desktop. */
+  function dayHours(date, legs, ents) {
+    if (!date) return "";
+    const items = C.dayItems(date, legs, ents);
+    const minH = items.length ? Math.min(6, ...items.map((x) => Math.floor(x.h))) : 6;
+    let rows = "", lastCity = null;
     for (let h = minH; h <= 23; h++) {
       const here = items.filter((x) => Math.floor(x.h) === h);
       const loc = C.locationAt(legs, date, h + 0.5);
-      const city = loc.city;
       const t = String(h).padStart(2, "0") + ":00";
-      const cityLabel = C.cityShort(city) !== lastCity ? `<span class="hcity${loc.transit ? " transit" : ""}">📍 ${loc.transit ? "→ " : ""}${esc(C.cityShort(city))}</span>` : "";
-      lastCity = C.cityShort(city);
+      const cityLabel = C.cityShort(loc.city) !== lastCity ? `<span class="hcity${loc.transit ? " transit" : ""}">📍 ${loc.transit ? "→ " : ""}${esc(C.cityShort(loc.city))}</span>` : "";
+      lastCity = C.cityShort(loc.city);
       rows += `<div class="hr${here.length ? " has" : ""}${h >= 6 && h < 22 ? "" : " night"}" data-h="${h}">
         <div class="hl">${fmtHour(h)}</div>
         <div class="hitems">${cityLabel}${here.map((x) => slotItem(x)).join("")}</div>
-        <div class="hadd">${canEdit() ? addButtons(date, t, ["meal", "stay", "activity"]).replace(/ (Meal|Stay|Activity)</g, "<") : ""}
-          <span class="hfind">${city ? ["meal", "stay", "activity"].map((c) => `<a target="_blank" rel="noopener" href="${esc(C.mapsUrl(C.SEARCH_TERMS[c], city))}" title="Google Maps: ${C.SEARCH_TERMS[c]} near ${esc(city)}">🔍${CAT[c].icon}</a>`).join("") : ""}</span></div>
+        <div class="hadd">${canEdit() ? addButtons(date, t, ["meal", "stay", "activity"]).replace(/ (Meal|Stay|Activity)</g, "<") : ""}</div>
       </div>`;
     }
-    const hasCc = (legs || []).some((l) => l.date === date && /call-center talent search/i.test(l.notes || ""));
-    const hasConflict = (ents || []).some((e) => e.date === date && e.conflict);
-    const conflictBanner = (hasCc || hasConflict)
-      ? `<div class="banner conflict">${hasCc ? "This day is blocked on the itinerary for Dave's <b>call-center talent search</b>." : ""} ${hasConflict ? "Ben's proposals for this day are flagged <b>conflicts with call-center search</b> — both are kept so the group can decide." : ""}</div>`
-      : "";
-    return `<div class="day">
-      <div class="day-head">
-        <button type="button" class="btn sm" data-day="${prev || ""}" ${prev ? "" : "disabled"} aria-label="Previous day">‹</button>
-        <div class="dh-main"><h2>${esc(fmtDay(date, true))}</h2><div class="dh-route">${cities.map(esc).join(" → ")}</div></div>
-        <button type="button" class="btn sm" data-day="${next || ""}" ${next ? "" : "disabled"} aria-label="Next day">›</button>
-      </div>
-      ${conflictBanner}
-      <div class="day-tools">
-        ${canEdit() ? `<div class="day-add">${addButtons(date, "")}</div>` : claimHint()}
-        <div class="day-find"><span class="muted">Near ${esc(C.cityShort(noonLoc))}:</span> ${searchLinks(noonLoc, ["meal", "stay", "activity"])}</div>
-      </div>
-      <div class="hours">${rows}</div>
-    </div>`;
+    return `<div class="hours-head"><h3>Hourly</h3><div class="muted">${esc(fmtDay(date, true))}</div></div>
+      <div class="hours">${rows}</div>`;
   }
   function slotItem(x) {
     if (x.kind === "entry") return entryCard(x.entry, { noDate: true });
@@ -667,13 +695,42 @@
     return legCard(l, { noDate: true });
   }
 
-  // ---------- glance panel ----------
+  // ---------- glance / lower-right panel (trip summary, or hourly breakdown in Calendar) ----------
+  function updateStoreStatus() {
+    const st = state.store;
+    const ss = $("#store-status");
+    ss.textContent = st.mode === "nocodb" ? "● Synced" : "○ Not connected";
+    ss.className = "store-status " + st.mode;
+    ss.title = st.note;
+  }
+  function renderSide() {
+    updateStoreStatus();
+    if (state.view === "dates" && state.day) renderHourlyPanel();
+    else renderGlance();
+  }
+  function renderHourlyPanel() {
+    const host = $("#glance");
+    host.className = "glance hours-panel";
+    host.innerHTML = dayHours(state.day, vLegs(), vEntries()) + compactTripSummary();
+  }
+  function compactTripSummary() {
+    const mates = tripMates();
+    const st = state.store;
+    const votesLine = state.res.votes === "nocodb" && state.res.activity === "nocodb" ? "🟢 Votes & history synced" : "⚪ Votes & history: this device only";
+    return `<details class="g-more"><summary>Trip summary</summary>
+      ${mates.length ? `<div class="g-mates"><span class="muted">${state.person === ALL ? "Travelers" : "With"}:</span> ${chips(mates)}</div>` : ""}
+      <div class="g-store ${st.mode}">${st.mode === "nocodb" ? "🟢" : "⚪"} ${esc(st.note)}</div>
+      <div class="g-store ${state.res.votes === "nocodb" && state.res.activity === "nocodb" ? "nocodb" : ""}">${votesLine}</div>
+    </details>`;
+  }
   function renderGlance() {
+    const host = $("#glance");
+    host.className = "glance";
     const legs = vLegs(), fl = vFlights(), ents = vEntries();
     const dates = C.tripDates(legs, ents);
     const mates = [...new Set(legs.flatMap((l) => C.coTravelers(l, state.person)))];
     const st = state.store;
-    $("#glance").innerHTML = `
+    host.innerHTML = `
       <div class="g-who"><b>${state.person === ALL ? "👥 All — shared trip" : "👤 " + esc(state.person)}</b>
         <span class="muted">${dates.length ? esc(fmtDay(dates[0])) + " – " + esc(fmtDay(dates[dates.length - 1])) : ""} · ${legs.length} legs · ${ents.length} added</span></div>
       ${mates.length ? `<div class="g-mates"><span class="muted">${state.person === ALL ? "Travelers" : "With"}:</span> ${chips(mates)}</div>` : ""}
@@ -681,10 +738,6 @@
       <ul class="g-fl">${fl.map((f) => `<li data-legs="${f.legs.join(",")}" tabindex="0"><b>${esc(f.route.replace(/\s*\(.*\)/, ""))}</b> <span>${esc(f.date.replace(/, 2027/, ""))}</span><small>${esc(f.carrier)} · ${esc(f.time)}</small></li>`).join("") || '<li class="muted">None</li>'}</ul>
       <div class="g-store ${st.mode}">${st.mode === "nocodb" ? "🟢" : "⚪"} ${esc(st.note)}</div>
       <div class="g-store ${state.res.votes === "nocodb" && state.res.activity === "nocodb" ? "nocodb" : ""}">${state.res.votes === "nocodb" && state.res.activity === "nocodb" ? "🟢 Votes & history synced" : "⚪ Votes & history: this device only"}</div>`;
-    const ss = $("#store-status");
-    ss.textContent = st.mode === "nocodb" ? "● Synced" : "○ Not connected";
-    ss.className = "store-status " + st.mode;
-    ss.title = st.note;
   }
 
   // ---------- entry dialog ----------
@@ -724,11 +777,18 @@
   function updateFind() {
     const f = $("#entry-form");
     const cat = (f.querySelector("input[name=category]:checked") || {}).value || "meal";
-    const city = f.elements.city.value || autoCity(f.elements.date.value, f.elements.start_time.value);
-    const term = f.elements.place.value || C.SEARCH_TERMS[cat] || "";
-    $("#entry-find").innerHTML = city || term ? `<span class="muted">Find:</span>
-      <a target="_blank" rel="noopener" href="${esc(C.mapsUrl(term || "things to do", city))}">📍 Google Maps: ${esc(term || "things to do")}${city ? " near " + esc(C.cityShort(city)) : ""}</a>
-      <a target="_blank" rel="noopener" href="${esc(C.searchUrl(term || "things to do", city))}">🔎 Google</a>` : "";
+    const city = f.elements.city.value.trim() || autoCity(f.elements.date.value, f.elements.start_time.value);
+    const links = C.findLinks(cat, city, { title: f.elements.title.value, place: f.elements.place.value });
+    const box = $("#entry-find");
+    if (!links.length) { box.hidden = true; box.innerHTML = ""; return; }
+    box.hidden = false;
+    const cityName = C.cityShort(city);
+    const hint = { stay: "Search hotels", meal: "Search restaurants", activity: "Search things to do" }[cat] || "Search";
+    const ico = (l, i) => i === 0
+      ? `<svg class="find-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16.5 16.5L21 21" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`
+      : `<span class="find-ico" aria-hidden="true">${l.icon}</span>`;
+    box.innerHTML = `<span class="find-hint">${esc(hint)}${cityName ? " in " + esc(cityName) : ""}</span>` +
+      links.map((l, i) => `<a class="find-btn${i === 0 ? " primary" : ""}" target="_blank" rel="noopener" href="${esc(l.href)}" title="${esc(l.title)}">${ico(l, i)} ${esc(l.label)}</a>`).join("");
   }
   function wireEntry() {
     const f = $("#entry-form");
@@ -736,6 +796,7 @@
       if (ev.target.name === "date" || ev.target.name === "start_time") { if (!editing || !editing.city) f.elements.city.value = autoCity(f.elements.date.value, f.elements.start_time.value); }
       updateFind();
     });
+    f.addEventListener("change", () => updateFind());
     f.addEventListener("submit", async (ev) => {
       ev.preventDefault();
       const actorEl = f.querySelector("input[name=actor]:checked") || f.querySelector("input[name=actor]");
@@ -931,7 +992,7 @@
     document.body.dataset.view = state.view;
     try { if (state.view === "log") renderLog(); else if (state.view === "dates") renderDates(); else renderSections(); }
     catch (e) { console.error(e); $("#content").innerHTML = `<p class="err">Render error: ${esc(e.message)}</p>`; }
-    renderGlance();
+    renderSide();
     if (state.view !== "log") { refreshMap(); setTimeout(resizeMap, 60); }
   }
   function mapLegs() {

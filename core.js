@@ -198,9 +198,50 @@
     return "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(query);
   }
   function searchUrl(q, city) {
-    return "https://www.google.com/search?q=" + encodeURIComponent(city ? `${q} ${city}` : q);
+    const place = cityShort(city) || city;
+    return "https://www.google.com/search?q=" + encodeURIComponent(place ? `${q} in ${place}` : q);
+  }
+  /** Google Hotels destination page for a city (path form: /travel/hotels/Puerto%20Varas). */
+  function hotelsUrl(city) {
+    const place = cityShort(city) || city || "";
+    return "https://www.google.com/travel/hotels/" + encodeURIComponent(place);
   }
   const SEARCH_TERMS = { meal: "restaurants", stay: "hotels", activity: "things to do" };
+  /**
+   * Find links for the Add/Edit dialog, specific to the item's category and the city at that date/time.
+   * Stay → Google Maps "hotels near <city>" + Google Hotels; Meal → Maps "restaurants near <city>"
+   * (or the typed title/cuisine); Activity → Google Search (not Maps) "things to do in <city>"
+   * (or the typed title). Note → none. A typed title/place also gets a Maps link for that place.
+   */
+  function findLinks(cat, city, opts) {
+    opts = opts || {};
+    const placeName = String(opts.place || "").trim();
+    const title = String(opts.title || "").trim();
+    const query = placeName || title;
+    const cityName = cityShort(city) || city || "";
+    const links = [];
+    const seen = new Set();
+    const add = (l) => { if (l && l.href && !seen.has(l.href)) { seen.add(l.href); links.push(l); } };
+    if (cat === "stay") {
+      add({ kind: "maps", icon: "🔍", label: "Hotels nearby", href: mapsUrl("hotels", city),
+        title: cityName ? "Google Maps: hotels near " + cityName : "Google Maps: hotels" });
+      if (cityName) add({ kind: "hotels", icon: "🛏️", label: "Google Hotels", href: hotelsUrl(city),
+        title: "Google Hotels in " + cityName });
+    } else if (cat === "meal") {
+      const term = query || "restaurants";
+      add({ kind: "maps", icon: "🔍", label: query ? query + " nearby" : "Restaurants nearby", href: mapsUrl(term, city),
+        title: cityName ? "Google Maps: " + term + " near " + cityName : "Google Maps: " + term });
+    } else if (cat === "activity") {
+      const term = query || "things to do";
+      add({ kind: "search", icon: "🔍", label: query ? "Search “" + query + "”" : "Things to do", href: searchUrl(term, city),
+        title: cityName ? "Google: " + term + " in " + cityName : "Google: " + term });
+    }
+    if (query && cat && cat !== "note") {
+      add({ kind: "place", icon: "📍", label: query, href: mapsUrl(query, city),
+        title: cityName ? "Google Maps: " + query + " near " + cityName : "Google Maps: " + query });
+    }
+    return links;
+  }
 
   // ---- entry schema (matches docs/NOCODB_SETUP.md, table `entries`) ----
   function uid() {
@@ -440,7 +481,7 @@
     fold, unset, parsePersonCodes, resolveLastName,
     realPeople, isEarthRiver, isGroupItem, canSee, visibleLegs, visibleFlights, visibleEntries, coTravelers,
     parseClock, hhmm, annotateLegs, addDays, dateRange, tripDates, dayItems, locationAt, citiesOn, cityShort,
-    mapsUrl, searchUrl, uid, normalizeEntry, toRecord, fmtShortDate, fmtDateTime, ts, attribution,
+    mapsUrl, searchUrl, hotelsUrl, findLinks, uid, normalizeEntry, toRecord, fmtShortDate, fmtDateTime, ts, attribution,
     canSeeEntry, VOTE_MAX, nextVoteLevel, voteId, normalizeVote, voteToRecord, dedupeVotes, voteSummary, voteNames,
     ACTIONS, newLogId, normalizeLog, logToRecord, diffFields, buildActivity, personDetail,
   };

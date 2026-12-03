@@ -82,7 +82,25 @@ test("entry record round-trip matches NocoDB columns", () => {
 
 test("Google links", () => {
   assert.equal(C.mapsUrl("restaurants", "Puerto Varas, Chile"), "https://www.google.com/maps/search/?api=1&query=restaurants%20near%20Puerto%20Varas%2C%20Chile");
-  assert.ok(C.searchUrl("things to do", "Esquel, Argentina").startsWith("https://www.google.com/search?q=things%20to%20do%20Esquel"));
+  assert.ok(C.searchUrl("things to do", "Esquel, Argentina").startsWith("https://www.google.com/search?q=things%20to%20do%20in%20Esquel"));
+  assert.equal(C.hotelsUrl("Puerto Varas, Chile"), "https://www.google.com/travel/hotels/Puerto%20Varas");
+  const stay = C.findLinks("stay", "Puerto Varas, Chile");
+  assert.equal(stay[0].kind, "maps");
+  assert.match(stay[0].href, /hotels%20near%20Puerto/);
+  assert.equal(stay[1].kind, "hotels");
+  assert.equal(stay[1].href, C.hotelsUrl("Puerto Varas, Chile"));
+  const meal = C.findLinks("meal", "Buenos Aires, Argentina", { title: "steak" });
+  assert.equal(meal.length, 1, "typed query is already the Maps link — no duplicate");
+  assert.match(meal[0].href, /steak%20near%20Buenos/);
+  const act = C.findLinks("activity", "Futaleufú, Chile", { title: "kayak" });
+  assert.equal(act[0].kind, "search");
+  assert.match(act[0].href, /google\.com\/search\?q=kayak%20in%20Futaleuf/);
+  assert.equal(act[1].kind, "place");
+  assert.match(act[1].href, /maps\/search/);
+  assert.deepEqual(C.findLinks("note", "Puerto Varas"), []);
+  const named = C.findLinks("stay", "Buenos Aires, Argentina", { place: "Trianon Residence" });
+  assert.equal(named[2].kind, "place");
+  assert.match(named[2].href, /Trianon/);
 });
 
 const proposals = require("../proposals.json");
