@@ -11,6 +11,7 @@ test("last-name claims are case/accent-insensitive; unknown rejected; Jackson vi
   assert.equal(C.resolveLastName("KANTE", codes), "Ben");
   assert.equal(C.resolveLastName(" manahan ", codes), "Brian");
   assert.equal(C.resolveLastName("Maddox", codes), "Larry");
+  assert.equal(C.resolveLastName("TUKUAFU", codes), "Jackson");
   assert.equal(C.resolveLastName("rodecker", codes), "Dave");
   assert.equal(C.resolveLastName("Jackson", codes), null);
   assert.equal(C.resolveLastName("", codes), null);

@@ -15,7 +15,7 @@ services:
       MAP_PROVIDER: ${MAP_PROVIDER:-mapbox}
       MAPBOX_TOKEN: ${MAPBOX_TOKEN:-}
       GOOGLE_MAPS_API_KEY: ${GOOGLE_MAPS_API_KEY:-}
-      # Last-name claim codes added to the built-in four (Rodecker, Kante, Manahan, Maddox). Jackson: "<LastName>:Jackson"
+      # Last-name claim codes added to the built-in four (Rodecker, Kante, Manahan, Maddox, Tukuafu).
       PERSON_CODES: ${PERSON_CODES:-}
       # NocoDB (server-side only — the token is injected by nginx, never sent to browsers)
       NOCODB_URL: ${NOCODB_URL:-}

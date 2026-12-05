@@ -7,7 +7,7 @@
 
   // Last name (case-insensitive, accents ignored) -> person. Extend/override with PERSON_CODES env.
   // Jackson's last name is unknown: add it through PERSON_CODES (e.g. "Smith:Jackson").
-  const DEFAULT_PERSON_CODES = { rodecker: "Dave", kante: "Ben", manahan: "Brian", maddox: "Larry" };
+  const DEFAULT_PERSON_CODES = { rodecker: "Dave", kante: "Ben", manahan: "Brian", maddox: "Larry", tukuafu: "Jackson" };
   const TRAVELERS = ["Dave", "Brian", "Ben", "Larry", "Jackson"];
   const CATEGORIES = ["meal", "stay", "activity", "flight", "note"];
   const ALL = "All";
